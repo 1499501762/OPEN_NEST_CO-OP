@@ -1,0 +1,21 @@
+<Project>
+
+  <!--
+    本机游戏路径的唯一入口（仓库内不保存任何本机绝对路径）：
+      1) 环境变量 GameDir / ClientGame —— 推荐：复制 scripts\env.example.ps1 为 scripts\env.ps1，
+         填写本机路径并点源（deploy.ps1 / package.ps1 / dualtest.ps1 都会自动点源并导出为 MSBuild 属性）。
+      2) 或仓库根的个人覆盖文件 Directory.Build.local.props（已 gitignore），供 IDE 直接构建使用：
+
+         <Project>
+           <PropertyGroup>
+             <GameDir>D:\Games\Steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
+             <ClientGame>E:\Games\Steam\steamapps\common\Iron Nest Heavy Turret Simulator</ClientGame>
+           </PropertyGroup>
+         </Project>
+
+    两者都没有时，Directory.Build.targets 在需要游戏 interop 的工程上给出明确报错。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.local.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.local.props')" />
+
+</Project>

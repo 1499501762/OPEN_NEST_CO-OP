@@ -44,7 +44,7 @@
 dotnet build src\OpenNestCoop\OpenNestCoop.csproj -c Release -p:DeployToGame=true
 # D 端（MelonLoader）
 dotnet build src\OpenNestCoop.MelonMod\OpenNestCoop.MelonMod.csproj -c Release -p:DeployToMods=true
-# 注意：MelonMod 的 MLBase 指向 G 端 MLLoader，D 端需手动复制 dll 到 D:\...\Mods\
+# 注意：MelonMod 的 MLBase 指向 G 端 MLLoader，MelonLoader 端需手动复制 dll 到 <ClientGame>\Mods\
 Copy-Item src\OpenNestCoop.MelonMod\bin\Release\net6.0\OpenNestCoop.MelonMod.dll "<GameDir(MelonLoader)>\...\Mods\"
 # 双开测试（必须用这个，它会等 host 端口再启 client）
 .\scripts\dualtest.ps1 -Local

@@ -47,6 +47,47 @@
 >
 > **2026-09-12 修订（四）**：`NestSync`（146）铁巢/炮弹起点图标同步由「1.5s 心跳重发」改为
 > **「变化检测 + 缓存，变了才发」**（`HostHasChanged` / `ClientEnsureIcon`）；146 登记为关键包，新增 `OnLateJoin` 补发。
+>
+> **2026-11-06 修订**：`Net/LocalTransport.cs`（TCP 回环，仅 `--local` 双开测试用）改为**连接代际隔离**——
+> 每次 Accept/Connect 新建 `Connection`（独立 Stream + 发送锁 + `Generation`），被替换连接的 reader 线程退出后
+> 不能再读新 Stream，`Poll` 丢弃非当前代际的排队包；修「同一 peer 反复重连时旧 reader 抢读 / 旧包串入新连接」。
+> 对外协议与调用方不变。同时引入**无原生依赖**的同步基础件（`CardReplicationState` / `ReliableDocumentSync` /
+> `SharedDocumentStore` / `ManagedStateCodec` / `MapSnapshotCodec` / `GunKeyOrder` / `MagazineActionQueue` /
+> `MapPanelCommand` / `WorldControlIntent` / `SessionAuthority` / `ScoutSyncModels`；当前没有任何模块引用它们，
+> 仅为后续接入准备）与 headless 检查工程 `tests/MapSnapshotCodec.Checks`（`dotnet run --project` 运行，140 项断言，
+> 含真实 TCP 回环重连用例）。
+>
+> **2026-12-26 修订**：按文件移植 acsokis 实验 fork 的**第一档 V1 同步修复**（不带 fork 的 csproj 本机路径 / 打包脚本 / 版本号）：
+> ①`MissionSync` 任务标识改用显式 `@m:<MissionID>`（同名 Unity 场景可对应不同地图/任务图，不能再按场景名匹配），
+> 新增 `GameSync/MissionIdentity.cs` 纯逻辑辅助；客机不再接受远端任务状态；
+> ②`CounterBatteryClockSync`（动态通道 `counterbattery.clock`，Critical，主机权威）用一次原子快照替换旧 `M3EnvSync` 的
+> 3 个独立计时绑定（总时长/剩余/运行/过期/永久停止），客机屏蔽计时器本地改写与自主生成；`CounterBatterySync` 加 `IsApplyingHostSpawn`；
+> ③`ShotSync` 拒绝非有限/非正弹道并保留原生起飞时钟 `startedAt`；`MapTokenSync` 客机不覆盖主机自动摆位 / 拖拽接管清 `_remote` /
+> 照片只主机广播 / 快照延迟到地图就绪；`ControlSync` 直接注册各炮仰角 `__gun/<name>/elevation`；
+> ④`ShellSync` 按 `ShellDefinition.BlueprintPrefab` 解析 prefab、保留空槽、主机修正在 `rotationPending` 时暂存重试；
+> ⑤`MissionEventSync` / `EntitySync` / `HarmonyPatches` / `StateSnapshotSync` 权威守卫：客机不能结束/重载主机任务，
+> 客机本地导航前 `LeaveSession`，快照请求(31)只回地图相关快照（entity/maptoken/mapmarker，不重放装填状态）；`TeleprinterSync` 3s 打字机状态心跳。
+>
+> **2026-12-26 修订（二）游戏本体 2026-12-07 更新适配**：G 端（BepInEx）与 D 端（MelonLoader）interop 均已按 12/7 游戏程序集重生成
+> （游戏存档/计时 API 已含 `CounterBatterySaveData` / `CaptureMissionState` / `RestoreMissionState` / `rotationPending` /
+> `MissionSaveData`），上一段提到的 `#if MELONLOADER` 旧 interop 回退已全部移除。
+> 12/7 更新把宠物行为从 `CatController` 抽到新基类 **`PetController`**（`CatController : PetController`，新增 `FoxController : PetController`），
+> `CatPickUpHandler.ExecutePickUp/ExecuteDrop` 参数改为 `PetController`。`CatSync` / `CatSyncV2` / `HarmonyPatches` 猫交互
+> 相应改用 `PetController`（`FindObjectsOfType<PetController>`，同时覆盖猫与狐狸）；`CatCrewVisualProvider` 仍用 `CatController`（只借猫模型做化身）。
+> 另有两处 12/7 签名变化已同步修：① `MissionManager.MarkMissionComplete/MarkMissionFailed` 新增 `(bool, MapEntity instigator)` 重载
+> （旧 `(bool)` 重载 CallerCount=0），`AccessTools.Method` 无参类型会 Ambiguous match → `HarmonyPatches`/`OncMissionEventHooks` 的
+> `TryPatch` 支持显式 `parameters`，改挂新重载；② `FireMission.MoveMapEntity` 末尾追加 `MapEntity instigator`（原 4/6 参 → 5/7 参），
+> patch 目标与警告文案同步更新（`PreMoveMapEntity` 仅用前 4 个同名参数，签名不变）。
+> 其余变动不影响本模组：`ImpactTracker.EvaluateImpact` / `ShellVisual.Initialize` 追加参数（现有 postfix 用 `__1`/`__instance`，兼容）；
+> `DlcCheck` / `ValveController` 音频属性 / `MissionImporter.ImportedText` / `MissionStatsTracker.OnImpact` 被移除（模组未引用）。
+>
+> **2026-12-26 修订（三）游戏本体再次更新（Steam build 27094988 → 27455958）核查**：G 盘 BepInEx interop、G 盘 `MLLoader` 桥 interop 与 D 盘
+> MelonLoader interop 均已按新程序集重生成（D 盘游戏副本已同步到新 build）。interop 签名级对比（按去 `Il2Cpp` 前缀口径）相对 12/7 仅有
+> 2 个方法移除：`MissionSaveManager.GetCheckpointCandidates(string)` / `GetPath(string)`（改为两参重载 + 新增 `GetLegacyPath`），模组均未引用；
+> 所有模组 Harmony patch 目标与反射成员在新 interop 中签名不变（`InteropContractChecks`：67 targets + 59 critical members 双端通过）。
+> 新增 ~1084 个成员，主要是主菜单重构（`MainMenuController` + `CampaignNewspaper`）、`PunchcardRotarySelector`/`PunchcardSelectorIndicator`、
+> `ProgressionManager` 战役字段与 `FmodVcaVolumeConnection` 等；`MainMenuStateRelay.HandleMainMenuLoaded` 仍在且主菜单联机入口注入正常。
+> 本轮无需改代码；双端构建 0 错误，双端启动冒烟无新警告，headless 479 项通过。
 
 ---
 
@@ -75,7 +116,7 @@ ButtonLayer/ControlSyncV2/PlayerSyncV2/...，见 `docs/SYNC_V2_DEV.md`）。双�
 
 **V1 模块完整清单**（`CoopRuntime.cs` `RegisterLegacyModules`）：
 `CoffeeSync / MissionSync / StateSnapshotSync / MissionEventSync / NotificationSync / TeleprinterSync /
-CounterBatterySync / EntitySync / ReconPhotoSync / CatSync / MapMarkerSync / RecordItemSync / ShellSync /
+CounterBatterySync / CounterBatteryClockSync / EntitySync / ReconPhotoSync / CatSync / MapMarkerSync / RecordItemSync / ShellSync /
 SequenceSync / HatchSync / ButtonClickSync / ArmSync / CylinderActionSync / ChargeInventorySync /
 ChargeButtonSync / MapTokenSync / GunLinkSync / PunchcardSync / M3EnvSync / RequisitionSync / PurchaseSync /
 ShotSync`
@@ -158,7 +199,8 @@ interface ITransport { void Send(ulong peerId, byte[] data, bool reliable); bool
 ### 2.6 中途加入快照（`StateSnapshotSync`，30/31）
 
 各模块 `Register(name, build, apply)`；host `OnLateJoin` 收集所有 provider 的 `Build()` 快照
-单播给新成员。客机进任务场景后 `RequestSnapshot`(31) → host 重发 + 装填 SetState 安全对齐。
+单播给新成员。客机进任务场景后 `RequestSnapshot`(31) → host 只重发**地图相关**快照
+（`entity` / `maptoken` / `mapmarker`，不再重放装填状态；`StateSnapshotSync` 注册附加类型 31）。
 已注册（8 个）：mission / hatch / sequence / mapmarker / maptoken / recordplayer / **button** / **entity**
 （button=指示灯/楼梯盖板等多 toggler 按钮 toggle 状态；entity=反炮兵炮兵/药包等任务动态实体）。
 
@@ -249,8 +291,8 @@ currentSelectedCharges）+ **开局误激活修复**（移除 Tick 补激活链�
     移除逻辑保留在 Rescan 内（current 对比）。ValueSync 2s 心跳负责已注册控件对齐。
 - **B2 `ButtonClickSync.PollToggleStates` 每 0.8s `FindObjectsOfType<LookAtTarget>(true)`**（:157）⭐ 中 ✅ 已实施
   → `GetTargets()` 实例缓存（5s 刷新 + 场景切换即时刷新）；低频事件处保留即时扫描保证正确性。
-- **B3 `CatSync` 多处 `FindObjectsOfType<CatController>`**（:71,223,271,503,553）✅ 已实施
-  → `GetCats()` 猫实例缓存（3s 刷新 + 场景切换即时刷新；缓存顺序 = FindObjectsOfType 顺序，保跨端索引一致）。
+- **B3 `CatSync` 多处 `FindObjectsOfType<PetController>`**（原 `CatController`，12/7 游戏更新后基类为 `PetController`）✅ 已实施
+  → `GetCats()` 宠物实例缓存（3s 刷新 + 场景切换即时刷新；缓存顺序 = FindObjectsOfType 顺序，保跨端索引一致）。
 - **B4 `ReloadSync.Tick` 内 `ResolveGuns()` + `FindObjectsOfTypeAll<PowderChargeController>`**（:575）✅ 已实施（先前已有）
   → ResolveGuns 结果缓存 + 脏标志（`_cachedTurret == turret.Pointer`，turret 为 null 重置）。
 
@@ -322,6 +364,7 @@ currentSelectedCharges）+ **开局误激活修复**（移除 Tick 补激活链�
 | `Net/SteamLobby.cs` | 大厅发现/会话 |
 | `GameSync/CoopSyncRegistry.cs` | ISyncedModule 注册表/路由 |
 | `GameSync/StateSnapshotSync.cs` | 中途加入快照 |
+| `GameSync/CounterBatteryClockSync.cs` | 反炮兵计时器原子同步（动态通道 `counterbattery.clock`）|
 | `GameSync/PlayerSync.cs` | 玩家位置同步 + 化身管理 |
 | `GameSync/ValueSync.cs` | 通用值同步轮子 |
 | `GameSync/ControlSync.cs` | 控件发现层 → ValueSync |

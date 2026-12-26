@@ -9,6 +9,9 @@
 > 同步归属来自 `src/OpenNestCoop/GameSync/*.cs` 当前实现（V1 活代码）。
 >
 > **更新记录**：
+> - 2026-12-26 游戏内自测（`--coop-selftest`）实机覆盖第一档 8 项中的：`@m:` 任务标识与背景地图（`mission`）、反炮兵计时+只生成一次（`counterbattery`）、仰角直连（`elevation`）、地图 token 归属（`token`）、打字机 3s 心跳（`teleprinter`）、弹舱空槽/prefab（`shell`）、客机任务结果/导航权威守卫（`authority`）、中途状态快照（`snapshot`）；`.\scripts\selftest-all.ps1` 一键全跑。
+> - 2026-12-26 游戏本体 2026-12-07 更新适配：猫/宠物行为由 `CatController` 移到新基类 `PetController`（新增 `FoxController`），`CatPickUpHandler.ExecutePickUp/ExecuteDrop` 参数改为 `PetController`；`CatSync`/`CatSyncV2`/`HarmonyPatches` 的拾取/放下/驱赶/抚摸/打断 patch 改挂 `PetController.*` 并按 `PetController` 枚举（猫 + 狐狸都同步）。`CatInterruption`（`InterruptCatOnCollision`）行为不变。
+> - 2026-12-26 移植 acsokis fork 第一档 V1 修复（未做双机复测）：`ControlSync` 新增 `__gun/<name>/elevation` 仰角直连绑定；`ShellSync` 弹舱按 `ShellDefinition.BlueprintPrefab` 解析 prefab、保留空槽、主机修正暂存重试；反炮兵计时改 `CounterBatteryClockSync` 原子同步（旧 `M3EnvSync` 计时绑定注释掉）；`MissionSync` 任务标识改 `@m:<MissionID>`。见 `docs/ARCHITECTURE.md`。
 > - 2026-08-26 修复"开局状态不正常"（Locking Lever Rotation/Elevation 乱转 + 引擎停电）：①`Aiming Console/` 下 Locking Lever 视觉角度由 `transform.localEulerAngles` 表示（accumulatedValue 恒 0 非视觉值）——ControlSync 值源改读 `localEulerAngles.y`、set 直接设旋转（对端 Lever 角度一致）；②`env/engine/running` 加 SkipFull 排除 ControlFull 全量广播（只走状态变化广播，避免主机开局 getter 误读 false 覆盖客机关引擎）。
 > - 2026-08-22 建表
 > - 2026-08-22 加入 F9/F10 实测路径；修订：不存在方向角锁止拉杆；仰角锁止 = `Wheel Blocker`/`Handle Blocker`（Interactable 非 LookAtTarget）；

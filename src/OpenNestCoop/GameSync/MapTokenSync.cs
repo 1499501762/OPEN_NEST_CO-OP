@@ -39,7 +39,7 @@ public sealed class MapTokenSync : ISyncedModule
     private bool _fullOnce; // 首次全量对齐（连接后一次，之后只广播变化，避免周期覆盖静止 Token）
     private bool _debugDumped;
     private readonly System.Collections.Generic.Dictionary<string, string> _lastSig = new(); // token id -> sig
-    /// <summary>⚠️ 2026-08-26 争抢修复（对齐 官方联机 DraggableBridge remoteControlledTokens）：远端控制中的
+    /// <summary>⚠️ 2026-08-26 争抢修复：远端控制中的
     /// token id。应用远端广播后记录 → 发送循环跳过（本地不广播远端控制的 token，避免"主机↔客机互推"争抢）——
     /// 游戏本地 DraggableItem/MapPiece3D 物理会把应用后的位置改回，若我们不跳过，下一轮 SigOf 读到改回位置
     /// ≠ _lastSig（应用后位置）→ 判定变化 → 广播 → 对方又应用 → 又改回 → **无限双向互推**（"地图 Token 至少
@@ -55,6 +55,7 @@ public sealed class MapTokenSync : ISyncedModule
     /// childIndex，否则击杀标记在两端数量不同会导致后续 childIndex 偏移 → id 不同 → 单向/双向匹配失败。
     /// static：接收端 FindTokenById 也用（每帧 Tick 重建，两端场景布局一致 → 唯一性判断一致）。</summary>
     private static readonly Dictionary<string, int> _nameCount = new();
+    private static byte[] _pendingSnapshot;
 
     /// <summary>⚠️ 2026-08-26 帧性能：Draggable Surface 缓存（场景切换/丢失刷新，避免每 tick 全场景 Find）。</summary>
     private GameObject GetMap()
@@ -81,6 +82,12 @@ public sealed class MapTokenSync : ISyncedModule
         {
             var map = GetMap();
             if (map == null) return;
+            if (_pendingSnapshot != null)
+            {
+                var snapshot = _pendingSnapshot;
+                _pendingSnapshot = null;
+                ApplyMapTokenSnapshot(snapshot);
+            }
             // 统计名字@路径出现次数（唯一性判断，供 TokenId 决定是否加 childIndex）
             BuildNameCount(map);
             // 一次性：打印 token 结构（组件+子对象+文本，定位编号所在）
@@ -198,6 +205,10 @@ public sealed class MapTokenSync : ISyncedModule
                 // ⚠️ 2026-08-26 争抢修复：远端控制中的 token 本端不广播（除非本端重新拖拽）。游戏本地物理
                 // （DraggableItem/MapPiece3D）会把应用后的位置改回，跳过才不互推。
                 bool dragging = IsLocalDragging(t);
+                // Any peer can take over a token by grabbing it. Clear the
+                // previous remote owner before the release branch, otherwise
+                // the final drop is skipped by the remote-controlled guard.
+                if (dragging) _remote.Remove(id);
                 if (!dragging && _remote.Contains(id))
                 {
                     _wasDragging[id] = false;
@@ -213,6 +224,15 @@ public sealed class MapTokenSync : ISyncedModule
                     (changed ??= new List<string>()).Add(id);
                     continue;
                 }
+                // Automatic placement (including newly generated recon photos)
+                // belongs to the host. A guest may publish only a player drag
+                // or its final release, handled above. Otherwise delayed local
+                // generation can overwrite the host's established map layout.
+                if (!net.IsHost && !dragging)
+                {
+                    _lastSig[id] = SigOf(t);
+                    continue;
+                }
                 // ⚠️ 2026-08-26：铁巢 token（Player Turret Piece）是**可拖拽标记**，需同步（拖拽后两端一致）；
                 // 但**开局 forceFull 全量广播跳过它**——开局默认位置由游戏摆位（两端同 seed 天然一致，战术地图
                 // 场景加载后才摆到默认格）。广播"未摆位/摆位中"的初始位置 → 客机被同步到错误位置（"开局铁巢
@@ -224,7 +244,7 @@ public sealed class MapTokenSync : ISyncedModule
                     _lastSig[id] = SigOf(t);
                     continue;
                 }
-                // ⚠️ 2026-08-26 争抢修复（二）：**非拖拽 token 不广播**（对齐 官方联机“拖拽才同步”的原则）。
+                // ⚠️ 2026-08-26 争抢修复（二）：**非拖拽 token 不广播**（“拖拽才同步”）。
                 // MapToken_Artillery 等是**游戏本地动态对象**（本地炮击/部署动画持续更新位置），玩家没拖它时
                 // 两端本地逻辑各自跑 → 位置天然不同 → 每 0.3s 判定"变化" → 持续广播（CLIENT changed=1 持续）。
                 // 只更新 _lastSig（作 anchor）不广播；forceFull（首次全量）例外（开局对齐）。玩家拖拽中/刚释放
@@ -232,7 +252,7 @@ public sealed class MapTokenSync : ISyncedModule
                 // ⚠️ 2026-08-26 照片例外：照片 token（MapToken_Recon）**非拖拽也广播**——游戏自动生成（非玩家
                 // 拖），生成时方向/位置需同步（"照片方向不同步"根因：非拖拽不广播跳过照片 → 方向两端不同）。
                 // 照片静止后变化检测不触发 → 不持续广播（区别于 MapToken_Artillery 持续动态）。
-                if (!forceFull && !dragging && !IsPhoto(t))
+                if (!forceFull && !dragging && !IsPhoto(t) && !net.IsHost)
                 {
                     _lastSig[id] = SigOf(t);
                     continue;
@@ -535,7 +555,7 @@ public sealed class MapTokenSync : ISyncedModule
 
     public void OnSessionStarted() { }
     public void OnSessionEnded() { Reset(); }
-    public void Reset() { _timer = 0f; _lastSig.Clear(); _applying = false; _remote.Clear(); _wasDragging.Clear(); _fullOnce = false; }
+    public void Reset() { _timer = 0f; _lastSig.Clear(); _applying = false; _remote.Clear(); _wasDragging.Clear(); _fullOnce = false; _pendingSnapshot = null; }
 
     // ---------------- 中途加入快照（方案 B） ----------------
 
@@ -586,6 +606,13 @@ public sealed class MapTokenSync : ISyncedModule
     {
         try
         {
+            var readyMap = GameObject.Find("Draggable Surface");
+            if (readyMap == null || readyMap.transform.childCount == 0)
+            {
+                _pendingSnapshot = data;
+                return;
+            }
+            BuildNameCount(readyMap);
             var r = new NetDataReader(data);
             r.GetByte(); // 跳过消息类型
             int n = r.GetByte();

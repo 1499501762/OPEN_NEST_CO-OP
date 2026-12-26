@@ -6,6 +6,16 @@
 
 ## 更新记录
 
+- 2026-12-26（八）：**游戏内自测扩到 8 场景（新增 `shell` / `authority` / `snapshot`）**：①`shell`（`ShellSync`：`TurretController.guns[i].artilleryReloadController.cylinderShellSelector` 定位弹舱，主机 `ReplaceAllShells([AP,NULL,AP,APHE,AP,APHE])` → 客机跟随且空槽索引保留 → 客机本地篡改成全 `AP` 不上行、被主机 1.5s 心跳修回；prefab 目录用 `Resources.FindObjectsOfTypeAll<ShellDefinition>().BlueprintPrefab` 解析，场景 `shellPrefabs` 为空时自动 `EnsureInitialized`）；②`authority`（`MissionEventSync`/`SessionAuthority`：客机调 `MissionManager.MarkMissionComplete(false, null)` 被前缀拦下（`HasMissionEnding=False`、phase 仍 2）；客机调 `ReloadCurrentMission()` → `PrepareLocalMissionNavigation` 先 `LeaveSession()`（客机 state=Idle + 日志 `[MissionEvent] guest local navigation`），主机 phase/任务 ID 不变）；③`snapshot`（`StateSnapshotSync` 中途快照：客机改本地实体 `Health`(1→2) → `RequestSnapshot()`（msg 31）→ 主机 `SendSnapshot(mapOnly=true)`（`modules=2`：entity+maptoken）→ 客机 0.4s 内回到主机值，`snap.entity`/`snap.hp` 两端一致）。`verify-dualtest.ps1`：`snapshot` 场景要求主机日志含 `[StateSnapshot] received resend request`、`authority` 场景要求客机日志含 `[MissionEvent] guest local navigation`；`authority` 无跨端 VAL（本地传输不报告客机离开，主机 Roster 仍列出该成员）；修 `verify-dualtest.ps1` 日志基线：加文件 `LastWriteTimeUtc` 判据（同一场景连跑两份几乎相同日志时，长度/尾部锚点相同会被误判"没有新行"→ 现在 mtime 变新且长度 ≤ 基线即视为整份重写）。实机验证：`selftest-all.ps1` 8 场景全 PASS。
+- 2026-12-26（七）：**游戏内自测扩到 5 场景 + 一键跑全部**：新增 `token`（`MapTokenSync`：`Draggable Surface` 下自建 `MapToken_CoopSelfTest`，主机非拖拽移动 → 客机跟到同一位置；客机非拖拽本地改写不上行、主机位置不变，覆盖 fork 第一档的"归属"规则）+ `teleprinter`（`TeleprinterSync`：两端 `_currentFullRich` 文本长度 + FNV-1a 哈希一致；客机本地清空 `_currentFullRich`/`_tmp.text` 后被主机 3s 心跳 `EvState` 修回，实测 1.1s 修回）。`verify-dualtest.ps1` 加 `token.*` 容差 ±0.02。新增 `scripts/selftest-all.ps1`（逐个场景起停双开 + 汇总，`-Scenarios`/`-Deploy`/`-NoVerify`，全过退出码 0）。实机验证：`selftest-all.ps1` 五个场景全 PASS（mission 5 VAL / counterbattery 7 / elevation 1 / token 4 / teleprinter 3）。
+- 2026-12-26（六）：**游戏内自测首次实机跑通（3 场景全过）**：①`CoopSelfTest` 主机进入任务流程改为玩家真实链路——先等客机进会话（`Net.Roster.Count >= 2`）→ `MainMenuController.OpenCampaignBoard()` → `MainMenuController.OpenMap(CampaignEntry, false)`（绑定 `MapCardManager.Campaign` + `UpdateMapCards`，卡片 `Campaign` 非空）→ 在 `BrowsingMap`（phase=1）停留 5s 让客机 `MissionSync` 跟随 `EnterBrowsingMap` → 选卡 `MapCard.ActivateMission()`（`@m:` 精确匹配）；`FindObjectsOfTypeAll<CampaignEntry>` 需通过 `MainMenuController.Campaigns` 反射获取（`CampaignEntry` 类型非公开）。②`counterbattery` 场景改为自包含：原生任务场景没有反炮兵计时器时（只有带该机制的任务才有），自测运行时创建 `CoopSelfTestTimer`（`CounterBatteryTimer`）+ `CoopSelfTestSpawner`（`CounterBatteryCinematicImpactSpawner`，`impactPrefab`=`CoopSelfTestImpact`，`timer`=自建计时器）。③`scripts/dualtest.ps1`：`Invoke-DualVerify` 不再 `exit (Invoke-DualVerify ...)`（原来把函数输出数组喂给 `exit`，verify 输出被吞且只看得到 `True`），改为函数内 `exit $code`；`Wait-PortOpen` 返回值不再泄漏到输出。④`scripts/verify-dualtest.ps1` 基线改为「长度 + 末 64 字节十六进制锚点」：游戏启动截断 `LogOutput.log`/`Latest.log` 时锚点不匹配即从 0 读全部（原来只比长度，日志变长时会把启动段 marker 跳过）。实机验证：`-Local -SelfTest mission -Verify`（5 VAL）、`counterbattery`（7 VAL）、`elevation`（1 VAL）均 `VERIFY PASS`；`-Local -Verify` 普通模式 PASS；headless 479 项通过。
+- 2026-12-26（五）：**游戏本体再更新（Steam build 27094988 → 27455958）核查，无需改代码**：G 盘 BepInEx / `MLLoader` 桥 / D 盘 MelonLoader 三套 interop 均按新程序集重生成；签名级对比相对 12/7 仅移除 `MissionSaveManager.GetCheckpointCandidates(string)`/`GetPath(string)`（模组未引用），所有 patch 目标与反射成员不变；新增成员集中在主菜单（`MainMenuController`/`CampaignNewspaper`）与打孔卡选择器等。验证：11 个工程编译 0 错误、`InteropContractChecks` 双端 67 targets + 59 critical members 通过、headless 479 项通过、双端冒烟日志无新警告且主菜单联机入口注入正常。
+- 2026-12-26（四）：新增**游戏内自测驱动** `Core/CoopSelfTest.cs`（`--coop-selftest=<scenario>`）：主机/客机按角色执行真实游戏状态操作并输出 `[CoopTest] START|INFO|PASS|FAIL|VAL key=value|DONE scenario=... pass=N fail=M` 到主日志；`dualtest.ps1 -SelfTest <scenario> -Verify` 透传参数并由 `verify-dualtest.ps1 -ExpectSelfTest` 断言两端无 FAIL、均有 DONE，并比对 `VAL` 键值（数值容差：`cb.total` ±0.01、`cb.remaining` ±3、`elev.*` ±0.5，其余精确）。首批 3 个全自动场景：`mission`（原生任务卡 `@m:` 身份 + `MapImageLoader` 背景地图签名两端一致）、`counterbattery`（`CounterBatteryTimer` Init/Start/Pause/Unpause 原子同步、客机本地 SetTime/Pause/AddTime 被守卫、主机 `SpawnOne` 一次客机复现一次、客机再调 `SpawnOne` 被拦、`PermanentlyStop` 同步）、`elevation`（`__gun/<name>/elevation` 注册 + 主机→客机 17.5° / 客机→主机 33.25° 双向同步）。
+- 2026-12-26（三）：**3 个既有 Harmony 偏差清零**：①`TurretController.OnEnable` 在 interop 中不存在（ControlSync 已由场景切换+30s Rescan 兜底）→ 移除该 `TryPatch`；②`TurretController.MoveTurret` 改按 12/7 interop 的 `(Vector3 worldPos, bool dodgeCounterBattery)` 显式签名 patch（prefix/postfix 仍按 `worldPos` 参数名绑定）；③`MissionManager.StartOperation` 两个重载（2 参 / 3 参带 `MissionSaveData`）在 `OncMissionHooks.TryPatch` 中显式分别挂载，不再 `AccessTools.Method` Ambiguous；`OncMissionBridge.TryStartOverride` 对"正在启动中的同一自定义任务"返回 false（放行 `StartNative` 自身的 StartOperation，避免递归），已在运行则仍拦截。`InteropContractChecks` 与 `verify-dualtest.ps1` 移除 3 项白名单，现在任何 Harmony 目标缺失/歧义或 patch 失败都会直接 FAIL（headless 479 项全过）。
+- 2026-12-26（二）：新增两类"链到实际客户端"的检查：①headless 检查工程加 `InteropContractChecks`——不启动 Unity，直接用 `System.Reflection.Metadata` 读 `$GameDir\BepInEx\interop` 与 `$ClientGame\MelonLoader\Il2CppAssemblies` 的 `Assembly-CSharp.dll`，校验源码里全部 `TryPatch` / `AccessTools.Method` 目标（类型、方法、显式重载参数）与关键成员契约（`CounterBatterySaveData` / `CaptureMissionState` / `RestoreMissionState` / `rotationPending` / `MissionManager.MarkMission*` 等）；未设置 `GameDir`/`ClientGame` 时跳过。②`scripts/dualtest.ps1 -Verify` 启动后在超时内轮询日志（基线偏移只读新行），由 `scripts/verify-dualtest.ps1` 断言 `[Registry] flushed`、`[CounterBatteryClockSync] registered`、关键 Harmony 已打、主机/客机会话建立、`[NetLagSim] configured`、无 mod 错误/未白名单 patch 失败，输出 `VERIFY PASS/FAIL` 并用退出码返回。
+- 2026-12-26：游戏本体 2026-12-07 更新适配（G 端 BepInEx interop 与 D 端 MelonLoader interop 均已按 12/7 游戏重生成，D 端游戏副本已同步到 12/7）：猫/宠物行为迁到新基类 `PetController`（`CatController : PetController`，新增 `FoxController : PetController`；`CatPickUpHandler.ExecutePickUp/ExecuteDrop` 参数改为 `PetController`），`CatSync` / `CatSyncV2` / `HarmonyPatches` 改挂 `PetController.*` 并按 `PetController` 枚举（猫+狐狸都同步）；同时移除 `#if MELONLOADER` 旧 interop 回退（`CounterBatteryClockSync` / `ShellSync` / `OncMissionBridge`）。另修两处 12/7 签名变化：`MissionManager.MarkMissionComplete/Failed` 新增 `(bool, MapEntity)` 重载 → `TryPatch` 支持显式 `parameters`（`HarmonyPatches` + `OncMissionEventHooks`）改挂新重载；`FireMission.MoveMapEntity` 4/6 参 → 5/7 参（末尾 `MapEntity instigator`）。
+- 2026-12-26：移植 acsokis fork 第一档 V1 同步修复（`CounterBatteryClockSync` / `MissionIdentity` / `MissionSync` / `ShotSync` / `MapTokenSync` / `ControlSync` / `ShellSync` / `MissionEventSync` / `EntitySync` / `StateSnapshotSync` / `CounterBatterySync` / `M3EnvSync` / `TeleprinterSync` / `HarmonyPatches`）。MelonLoader 旧 interop 缺 `CounterBatterySaveData` / `CaptureMissionState` / `RestoreMissionState` / `rotationPending`；ClientGame 已更新到新游戏版本并重生成 ML interop 后，临时回退已移除、`OncMissionBridge` 恢复 3-arg `StartOperation`。headless 检查工程新增 `MissionIdentity` / `ScoutStateCodec` / `WorldControlCommand` / `GunKeyOrder` / `NetworkGovernor`（丢包率/RTT 基线/档位滞回）/ `NetLagSim`（延迟队列/抖动/单包上限/令牌桶/丢包模拟）/ `DocumentPacketCodec` 校验用例（共 227 项）。
+- 2026-11-06：**本机绝对路径与第三方模组名出仓**。csproj 删除 `GameDir`/`ClientGame` 的本机默认值，改由环境变量（`scripts/env.ps1`）或仓库根 `Directory.Build.local.props`（gitignore）提供，缺失时 `Directory.Build.targets` 报 `ONC001`/`ONC002`；`scripts/package.ps1` 不再硬编码回退路径（缺 `$GameDir`/`$ClientGame` 直接抛错）；文档中的 `G:\…`/`D:\…` 改为 `<GameDir(BepInEx)>`/`<GameDir(MelonLoader)>` 占位符。
 - 2026-09-12：新增**独立模组 `OpenNestModMenu`**（模组菜单：列表 / 启停 / 统一设置中心 / 统一加载顺序 / 调试面板）——
   工程 `src\OpenNestModMenu`（BepInEx 壳）+ `src\OpenNestModMenu.MelonMod`（ML 壳）+ `src\OpenNestModMenu.API`（第三方契约程序集，纯 .NET）；
   **不依赖 OpenNestCore / OpenNestCoop**（UI/日志基建以「拷入 `Vendor/` + 改独立命名空间」方式复用）。`deploy.ps1` 已接入双端部署。设计与标准见 `docs/MOD_MENU.md`。
@@ -79,8 +89,8 @@ docs/                        API.md（扩展 API 文档）、本文件、SYNC_V2
 
 | 变量 | 含义 |
 |------|------|
-| `$GameDir` | 游戏安装目录（主机/打包源，G 盘） |
-| `$ClientGame` | 第二个游戏安装（本地双开客户端 / MelonLoader 打包源，D 盘）；`deploy.ps1` 的 MLL 端部署目标（`Mods\`+`UserLibs\`） |
+| `$GameDir` | 游戏安装目录（主机 / BepInEx 打包源） |
+| `$ClientGame` | 第二个游戏安装（本地双开客户端 / MelonLoader 打包源）；`deploy.ps1` 的 MLL 端部署目标（`Mods\`+`UserLibs\`） |
 | `$SteamAppId` | 2950790 |
 | `$BuildConfig` | Release / Debug |
 | `$PluginName` | 部署目录名（OpenNestCoop） |
@@ -90,18 +100,23 @@ docs/                        API.md（扩展 API 文档）、本文件、SYNC_V2
 | `$BepInEx6Zip` / `$MLLZip` | package.ps1 Standalone 用加载器 zip 路径 |
 | `$BepInExDir` / `$GamePluginsDir` | 派生路径（一般无需改） |
 
-`deploy.ps1` / `package.ps1` / `dualtest.ps1` 都会自动点源 `env.ps1`，并把 `$GameDir` 导出为 MSBuild 环境变量，
-供 `OpenNestCoop.csproj` 的 `$(GameDir)`/`$(BepInExDir)` 引用（interop 路径）。
+`deploy.ps1` / `package.ps1` / `dualtest.ps1` 都会自动点源 `env.ps1`，并把 `$GameDir` / `$ClientGame` 导出为 MSBuild 环境变量，
+供各 csproj 的 `$(GameDir)` / `$(ClientGame)` / `$(BepInExDir)` 引用（interop 路径）。
 
-> 若直接 `dotnet build`（不经脚本），csproj 会回退到默认本机路径；
-> 其他机器请修改 csproj 默认值或设置 `GameDir` 环境变量。
+> **仓库内不保存任何本机绝对路径**：csproj 没有 `GameDir` 默认值。直接 `dotnet build`（不经脚本）时需要二选一：
+> 1. 先 `. .\scripts\env.ps1`（点源后同进程内构建）；或
+> 2. 在**仓库根**建 `Directory.Build.local.props`（已 gitignore），内容为
+>    `<Project><PropertyGroup><GameDir>…</GameDir><ClientGame>…</ClientGame></PropertyGroup></Project>`。
+>
+> 两者都没有时，需要游戏 interop 的工程会在构建前报 `ONC001`（缺 `GameDir`）/ `ONC002`（缺 `ClientGame`），
+> 而不是落到“找不到某个 dll”的误导性错误上（实现见仓库根 `Directory.Build.props` / `Directory.Build.targets`）。
 
 ### 构建 / 部署 / 打包
 
 ```powershell
-# 双端快速构建 + 部署（开发迭代用，默认 BepInEx G + MLL D）
+# 双端快速构建 + 部署（开发迭代用：BepInEx 端 → $GameDir，MelonLoader 端 → $ClientGame）
 .\scripts\deploy.ps1
-# 只部署 BepInEx 端（G 盘） / 只部署 MLL 端（D 盘）
+# 只部署 BepInEx 端 / 只部署 MelonLoader 端
 .\scripts\deploy.ps1 -BepOnly
 .\scripts\deploy.ps1 -MllOnly
 # 或手动只构建 BepInEx 版并部署
@@ -138,7 +153,99 @@ dotnet build -c Release -p:DeployToGame=true
 .\scripts\dualtest.ps1 -Lan -LanIp 192.168.1.5   # 跨机：只启客机时加 -ClientOnly
 # 关闭延迟模拟：加 -Lag 0；覆盖延迟/抖动：-Lag 100 -LagJitter 30
 # 只起一端：-HostOnly / -ClientOnly；指定同步方案：-Sync new（两端都传 --sync new）
+# 启动后自动校验日志并输出 VERIFY PASS / FAIL（退出码 0 / 1）：
+.\scripts\dualtest.ps1 -Local -Verify
+.\scripts\dualtest.ps1 -Local -Verify -VerifyTimeoutSec 120
+# 游戏内自测（CoopSelfTest）+ 自动校验：mission / counterbattery / elevation / token / teleprinter / shell / authority / snapshot
+.\scripts\dualtest.ps1 -Local -SelfTest mission -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest counterbattery -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest elevation -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest token -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest teleprinter -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest shell -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest authority -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest snapshot -Verify
+# 一次跑完全部场景（逐个起停 + 汇总，全过退出码 0）：
+.\scripts\selftest-all.ps1
 ```
+
+`-Verify` 由 `scripts\verify-dualtest.ps1` 实现：启动前记录日志基线（长度 + 末 64 字节十六进制锚点 + `LastWriteTimeUtc`，
+游戏启动截断/重写日志或同一场景连跑两份几乎相同的日志时都能识别并整份当作新日志），只扫描本次新增行；断言
+`[Registry] flushed`、`[CounterBatteryClockSync] registered`、关键 Harmony patch（`GunController.RequestFire` /
+`CounterBatteryCinematicImpactSpawner.SpawnOne` / `MissionManager.MarkMissionComplete`）、主机会话就绪 + 客机
+`received host welcome` + 主机 `new member joined`、启用模拟时的 `[NetLagSim] configured`；出现 mod `Error` 或任何
+Harmony patch 失败则 FAIL（3 个更新前既有偏差已修，无白名单）。`-ExpectSelfTest` 时另按场景追加断言：
+`snapshot` 需主机日志 `[StateSnapshot] received resend request`，`authority` 需客机日志 `[MissionEvent] guest local navigation`
+（且该场景不要求 VAL 对）。
+
+### Headless 检查（不启动游戏，含 interop 契约校验）
+
+```powershell
+. .\scripts\env.ps1    # 可选：设置 GameDir/ClientGame 后才会启用 interop 契约检查
+dotnet run --project tests\MapSnapshotCodec.Checks\MapSnapshotCodec.Checks.csproj
+```
+
+- 纯逻辑/编解码/协议/传输/丢包与延迟模拟（`DocumentNetworkChecks` / `LocalTransportChecks` / `GovernorChecks` / `NetLagSimChecks`）不依赖游戏。
+- `InteropContractChecks`：读两端真实 interop DLL 元数据，校验源码里全部 `TryPatch` / `AccessTools.Method` 目标与关键成员
+  （`CounterBatterySaveData` / `CaptureMissionState` / `RestoreMissionState` / `rotationPending` 等）；未设 `GameDir`/`ClientGame` 时跳过。
+- 它只能证明"游戏 API 契约 + 纯逻辑"，不能替代 `dualtest.ps1 -Verify` 的真实进程行为验证。
+
+### 游戏内自测（CoopSelfTest，`--coop-selftest=<scenario>`）
+
+`src/OpenNestCoop/Core/CoopSelfTest.cs` 由 `CoopBehaviour.Update` 驱动（未传参数时零开销）。主机进入任务走玩家真实链路：
+等客机进会话（`Net.Roster.Count >= 2`）→ `MainMenuController.OpenCampaignBoard()` → `MainMenuController.OpenMap(CampaignEntry, false)`
+（这一步才把 `MapCardManager.Campaign`/`MapCard.Campaign` 绑上，`ActivateMission` 才会生效）→ 停在选任务相位（phase=1）5s 让客机
+`MissionSync` 跟随 `EnterBrowsingMap` → 选卡 `MapCard.ActivateMission()`（优先"同 Unity 场景名但不同 MissionID"的卡片，覆盖 `@m:` 精确匹配）；客机由 `MissionSync` 跟随加载。
+每步输出 `[CoopTest] PASS/FAIL <name> <detail>`；关键数值用 `[CoopTest] VAL key=value` 输出，由 `verify-dualtest.ps1`
+两端比对。`DONE scenario=<name> pass=N fail=M` 表示场景结束。
+
+| 场景 | 主机动作 | 客机动作 | 断言 / VAL |
+|---|---|---|---|
+| `mission` | 选原生 `MapCard` 并 `ActivateMission()`；等任务场景 + `MapImageLoader` 精灵就绪 | 等 `MissionSync` 跟随加载 | `mission.id` / `mission.scene` / `mission.refScene` / `mission.phase` / `map.images` 两端一致；`PASS mission.ready`、`PASS mission.map-images` |
+| `counterbattery` | 关 spawner.Update → `Init(120)`+`StartTimer` → 4s `PauseTimer` → 3s `UnpauseTimer` → `SpawnOne` → `PermanentlyStop` | 等 `IsRunning && >10s` 后调 `SetTime(5)/PauseTimer/AddTime(-30)`（应被守卫）；等生成后自己调 `SpawnOne`（应被拦） | `cb.client-timer-guard`、`cb.total-sync`、`cb.impacts-received`、`cb.client-spawn-guard`、`cb.stopped-sync`；`cb.total/remaining/running/expired/stopped/spawners/impacts` 两端比对 |
+| `elevation` | 取 `TurretController.Instance.guns[0]`，确认 `ValueSync.Has("__gun/<name>/elevation")` 后设 `17.5°` | 等到 17.5° 后设 `33.25°` | `elev.registered`（两端）、`elev.host-to-client`、`elev.client-to-host`；`elev.<gun>` 值两端差 ≤0.5 |
+| `token` | `Draggable Surface` 下建 `MapToken_CoopSelfTest`（两端同名同路径）→ 移动 `localPosition += (0.05, 0.03, 0)`（非拖拽） | 等位置跟到主机值；再把本地 token 改到 `+(0.20, 0.20, 0)`（非拖拽） | `token.created`、`token.host-to-client`、`token.guest-local-blocked`（客机本地改写不上行、主机位置不变）；`token.name` 精确 + `token.x/y/z` 差 ≤0.02 |
+| `teleprinter` | 找 ptype 最小且有文本的打字机，等文本稳定（3s 不变）后保持不动（主机 3s 心跳 `EvState` 持续重发） | 找同款打字机，等文本稳定（2s 不变）→ 本地把 `_currentFullRich`/`_tmp.text` 清空 → 等主机心跳修回 | `tp.found`、`tp.host-settled`、`tp.received`、`tp.heartbeat-repair`；`tp.ptype`/`tp.len`/`tp.sig`（FNV-1a 文本哈希）两端一致 |
+| `shell` | 取 `guns[i].artilleryReloadController.cylinderShellSelector`，`ReplaceAllShells([A, NULL, A, B, A, B])`（含空槽，长度 = 原槽数） | 等弹舱跟随到主机布局；再 `ReplaceAllShells(全 A)` 本地篡改（重试到观测到生效） | `shell.found`、`shell.host-layout`（必含 `NULL` 且 != 初始 csv）、`shell.host-unaffected`、`shell.client-follow`、`shell.client-tampered`、`shell.client-restored`；`shell.gun`（`GunController` 路径）/ `shell.slots` / `shell.csv` 两端一致 |
+| `authority` | 等 22s，断言 phase 仍 2 且 `CurrentMission.MissionID` 不变 | `MarkMissionComplete(false, null)` → 断言 `HasMissionEnding=False` 且 phase 仍 2；再 `ReloadCurrentMission()` → 断言 `Net.State != Joined` | 本地断言 + 日志断言：客机 `[MissionEvent] guest local navigation`（verify 必查）。**无跨端 VAL**（该场景按设计不比对数值） |
+| `snapshot` | 取 `FireMission.Entities` 中 ID 字典序最小的存活实体（`Health > 0`），保持不动 | 取同一实体 → 把 `Health` 改成 `1/2` 另一值（确认生效）→ `StateSnapshotSync.RequestSnapshot()` → 等 `Health` 回到主机值 | `snap.found`、`snap.tampered`、`snap.restored`；`snap.entity` / `snap.hp` 两端一致；verify 另查主机日志 `[StateSnapshot] received resend request` |
+
+> 说明：自测仅覆盖"真实游戏进程里模块接线 + 同步行为"的自动断言；不替代人工看渲染/输入手感。`elevation` 依赖所选任务场景里有
+> `TurretController`（找不到时日志打 `FAIL elev.gun-missing`）；`counterbattery` 若任务场景里没有反炮兵计时器/生成器（只有带该机制的任务才有），
+> 自测会在两端各建一套同名测试对象（`CoopSelfTestTimer` / `CoopSelfTestSpawner` / `CoopSelfTestImpact`），下游 `CounterBatteryClockSync`、
+> `CounterBatterySync`、`HarmonyPatches.PreSpawnOne` 都按 `CounterBatteryTimer.Instance` / `FindObjectsOfType<...>()` 现取，行为等价。
+> `token` 若场景里没有 `Draggable Surface` 会自建同名根对象，token 本体也是运行时创建（普通 `GameObject`，`MapTokenSync.IsToken` 按名字含 `MapToken` 判定）；
+> `teleprinter` 的客机判定按"文本连续 N 秒不变"而不是 `IsPrinting`（客机打字机可能长期 `IsPrinting=true` 卡在打印中，属已知现象）。
+> `shell` 的 prefab 目录来自 `Resources.FindObjectsOfTypeAll<ShellDefinition>().BlueprintPrefab`（场景 `shellPrefabs` 为空时先 `EnsureInitialized()`）；
+> `shell` 客机篡改后 0.35s 内观测（主机 1.5s 心跳可能盖掉，最多重试 8 次）；`authority` 用 12/7 interop 的 `(bool, MapEntity)` 重载触发
+> `MarkMissionComplete`（旧 `(bool)` 重载无游戏内调用方、未 patch）；`snapshot` 场景若走了 5s 心跳而非快照，verify 的
+> `[StateSnapshot] received resend request` 断言会失败。
+
+一次性跑完全部场景（逐个起停双开、输出汇总、全过返回 0）：
+
+```powershell
+.\scripts\selftest-all.ps1                 # mission, counterbattery, elevation, token, teleprinter, shell, authority, snapshot
+.\scripts\selftest-all.ps1 -Scenarios mission,snapshot
+.\scripts\selftest-all.ps1 -Deploy         # 先双端构建+部署（需要游戏已关闭）
+```
+
+**尚未自动覆盖的缺口（按优先级）**：
+
+1. `ShotSync`：炮弹发射参数 / 原生 `startedAt` / 非法弹道拒绝 —— 需要实机真正走一次「装填 → 预备激发 → TriggerFire」，
+   目前只有 headless 覆盖不到（`ShotSync.cs` 依赖 Unity 类型，未链入 headless 工程）。
+2. `MissionEventSync` 主机→客机方向：主机 `MarkMissionComplete/Failed/ReloadCurrentMission` 广播 → 客机跟随
+   （`authority` 只覆盖了客机本地被拦 / 离会）。
+3. `MapTokenSync` 玩家拖拽路径（`DraggableItem.IsBeingDragged`、拖拽中实时、释放最终态）；`token` 场景只覆盖
+   非拖拽移动 + 客机归属。
+4. `M3EnvSync` 新增绑定 `env/power-lever/position`、`env/pressure`、`env/engine/running` 未断言
+   （`env/cbattery/*` 已注释，语义由 `counterbattery` 场景覆盖）。
+5. `TeleprinterSync` 的逐字揭示/遮罩对齐（`teleprinter` 只断言文本哈希 + 心跳修回）。
+6. `MissionSync` 客机已在目标任务时的 skip 分支、自定义任务 `@c:` 路径（`OncMission*` 家族）、`CatSync`/`PetController`、
+   `PunchcardSync`/`RequisitionSync`/`PurchaseSync`/`RecordItemSync` 等模块。
+7. 真正的中途加入（客机晚于任务开始才入会）；`snapshot` 场景用 `RequestSnapshot()`（msg 31）模拟了地图类快照重发路径。
+8. `docs/KNOWN_ISSUES.md` 22 条 🔄 项大多依赖人工观察（方向角 / 装药 / 着弹照片 / 怀表 / 锁止 / Steam FPS），
+   需要半自动（截图 + 日志断言）才能纳入自测。
+9. 多客户端（>2 人）、LAN / Steam 传输模式未自动跑（当前仅本地回环双开）。
 
 - 主机 G 端日志 `BepInEx\LogOutput.log`、客机 D 端日志 `MelonLoader\Latest.log`（直接读这两个，勿依赖 runlog 拷贝）。
 - 本地回环模式下 Steam P2P 被绕过（TCP loopback），可单 Steam 会话双开。

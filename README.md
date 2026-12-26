@@ -26,7 +26,7 @@ Also includes:
 - **Click-through blocking** while the coop menu is open (full-screen ray block + interaction lock)
 - **Localization** (Chinese / English, auto-switches with the game)
 - **Auto-join CLI + loopback mode** — unattended dual-instance testing (`--autohost/--autojoin/--local`)
-- **External 3D avatar models** — SharpGLTF loader (`soldier.glb` etc.) + per-model `.cfg` fit config; ships `Models/player.bundle` as a sample
+- **External 3D avatar models** — SharpGLTF loader (`soldier.glb` etc.) + per-model `.cfg` fit config; ships `tools/playerbundle/BundleOut/player.bundle` as a sample
 - **Custom mission framework** (`OpenNestCore.Tasks`) — missions defined via JSON or C# builders, bridged onto the game's node-graph engine, sequence-synced
 - **Mod config file** (`OpenNestCoop.cfg`, standard INI, hot-reloaded in ~2s) — toggle cat sync, record-player sync, and other sync modules without rebuilding (`docs/CONFIG.md`)
 
@@ -34,6 +34,8 @@ Also includes:
 
 | Version | Highlights |
 |---|---|
+| **v0.2.1-Alpha-5** (2026-12-26) | **第一档同步修复（移植社区 fork）**：反炮兵计时改主机权威原子同步（`CounterBatteryClockSync`：Init/Start/Pause/Unpause/Stop 整段快照 + 客机本地计时守卫 + 生成只由主机触发）；任务按 `@m:<MissionID>` 精确匹配并跟随加载（`MissionIdentity` / `MissionSync`）；炮管仰角直连绑定 `__gun/<name>/elevation`（`ControlSync`）；弹舱同步保留空槽并按 `ShellDefinition.BlueprintPrefab` 解析 prefab（`ShellSync`，主机修正暂存重试）；地图令牌归属规则（`MapTokenSync`：客机自动摆位不覆盖主机、拖拽接管清远端）；打字机状态 3s 心跳（`TeleprinterSync`）；`ShotSync` 拒绝非有限/非正弹道并保留原生 `startedAt`；权威守卫（客机不能结束/重载主机任务、本地导航先 `LeaveSession`；`EntitySync` / `MissionEventSync` / `StateSnapshotSync` 只接受主机状态，快照重发只回地图类）。**适配游戏 2026-12-07 更新**（需游戏为该版本或更新）：宠物行为迁到 `PetController`（猫 + 狐狸都同步）、`MissionManager.MarkMissionComplete/Failed` 新 `(bool, MapEntity)` 重载、`FireMission.MoveMapEntity` 5/7 参、`CounterBatteryTimer` 重载；同时清零 3 个既有 Harmony 偏差。**测试体系**：headless 检查 140 → **479 项**（新增 `NetLagSim` 丢包/延迟模拟与 `NetworkGovernor` 校验、文档包编解码、双端 **interop 契约检查** 67 Harmony 目标 + 59 关键成员）；`scripts/dualtest.ps1 -Verify` 日志断言；**游戏内自测 `--coop-selftest=<scenario>`**（`mission` / `counterbattery` / `elevation` / `token` / `teleprinter` / `shell` / `authority` / `snapshot` 八场景），`scripts/selftest-all.ps1` 一键全跑 |
+| **v0.2.1-Alpha-4** (2026-11-27) | **同步基础件去原生依赖**：新增可脱离游戏运行（headless）的同步基础件，并建立检查工程 `tests/MapSnapshotCodec.Checks` —— 快照编解码、卡片生命周期、会话权威判定、托管状态编解码、文档同步/可靠文档、局域网传输共 **140 项断言**，无需游戏目录即可回归。**回环重连修复**：`LocalTransport` 增加连接代际隔离，重连不再抢读/串包（见 `docs/LAN.md`）。**构建可移植性**：源码移除本机绝对路径与其他模组痕迹，游戏路径统一由 `scripts/env.ps1`（或 gitignore 的 `Directory.Build.local.props`）提供；新增 `Directory.Build.props/targets`，缺少 `GameDir`/`ClientGame` 时在构建前直接报 `ONC001`/`ONC002` 而不是"找不到某某 dll"。README 目录结构与 `player.bundle` 示例路径同步现状，`.github/instructions` 指令文件纳入版本管理 |
 | **v0.2.1-Alpha-3** (2026-09-13) | **原生 UI 库 + 模组菜单（两个新模组）**：`OpenNestUIKit` —— 自绘 iOS 式声明式菜单框架（自研布局引擎 `UiFlow`/`UiMeasure`/`UiStretch` + `RectMask2D` 裁剪 + 热区命中），**扁平工业风**主题（实色填充 + 1px 程序化描边/细线，零贴图、零布局高度），双端（BepInEx / MelonLoader）共用同一份源码，另出契约程序集 `OpenNestUIKit.API` 供第三方以**软依赖**注册页面（未安装不影响自身加载）；`OpenNestModMenu` —— 独立模组菜单（列表/详情/设置/调试四页），模组**启用禁用 + 上移下移**（顺序落盘 `.order.ini`）、**依赖声明读取**（BepInEx `BepInDependency` / MLL 依赖）与加载顺序匹配、依赖缺失/不兼容提示、第三方 `IModMenuProvider` 接入、界面文案全量本地化、**调试模式开关**（`BepInEx\config\OpenNestModMenu.cfg`）。**联机菜单接入 UIKit 原生控件** + 一键复制 `IP:端口`（`Core/Clipboard.cs`）。**中文输入法（IME）修复四连**：组合文字只在含中日韩字符时写入、显式打开 `Input.imeCompositionMode`（反射）+ IME 上下文兜底、`GCS_RESULTSTR` 是“保持值”不再回填旧文本、跨通道去重（首次候选词不再重复）、发送后不再自动唤起。测试模组新增 `mockcfg`（生成全类型模拟配置文件，验证自动生成的配置控件）与 `imedecide` / `imefake` / `imecomp` 输入法离线回归命令；文档新增 `docs/UI_KIT.md`、`docs/UI_KIT_API.md`、`docs/UI_KIT_SLICE.md`、`docs/UI_KIT_TEST.md`、`docs/MOD_MENU.md`、`docs/NATIVE_UI.md` |
 | **v0.2.1-Alpha-2** (2026-09-12) | **LAN co-op** (no Steam lobby required): new TCP transport (`LanTransport`, multi-client, host binds `0.0.0.0`) + UDP room discovery (`LanDiscovery`, `ONCQ`/`ONCR`), **separate tab** in the coop menu (Steam Lobby / LAN Co-op); **identity rule**: SteamID first, otherwise a random **FakeID auto-generated and saved to the config** — **duplicate display names allowed** (identity is the key), same-Steam-account dual instances get a derived unique id automatically; custom player name, one-click **copy/paste of IP:port**, LAN room list with per-room copy/join; CLI: `--lan host` / `--lan join --lanip <ip>` + `dualtest.ps1 -Lan` (verified end-to-end). **All UI text moved to language keys in an external file** (`OpenNestCoop.lang.ini`, hot-reloaded in ~2s, zh/en sections, add your own language, edit text without rebuilding); kick/reject reasons are sent as `@Key` so the receiver shows them in its own language. Also: `NestSync` iron-nest/icon sync switched from 1.5s heartbeat resend to **change detection + cached value** (plus critical-packet protection and late-join resend) |
 | **v0.2.1-Alpha-1** (2026-09-12) | **Shell launch-parameter sync** (`ShotSync`, dynamic channel `shotparams`): host broadcasts start/target/flight-time/path-length so both ends fly the identical trajectory; **shell origin root cause fixed** — the origin is the iron-nest map icon `Tactical Map/.../TurretLocation` (= `GunController.firePoint`), now host-authoritative synced (`NestSync` 146); **recon photo angle** derived deterministically from the synced impact point (no more per-end random roll); **typewriter** stall criterion changed to "local reveal actually advancing" (and the game's forced-complete API no longer used — it broke following prints); **client follows host back to main menu / mission select** (`LoadMainMenu` / `EnterBrowsingMap`); **critical-packet protection extended** to dynamic channels + public `RegisterCriticalType` API (fixes mod-side silent packet drops); **mod config file** (`CoopConfig`, standard INI, 2s hot-reload) with cat / record-player / calculate-button switches; new `Artillery Computer Console/Calculate Universal Button` click sync (off by default); `BlockerSync` heartbeat; F10 tool now shows per-interactable sync state |
@@ -85,15 +87,16 @@ The mod reads game command-line args for unattended testing (no UI clicks):
 | `--local host` | **Local loopback host** (no Steam): listen on `127.0.0.1:<port>`. |
 | `--local join` | **Local loopback client** (no Steam): connect to `127.0.0.1:<port>`. |
 | `--localport <n>` | Local loopback port (default `29507`). |
+| `--coop-selftest=<scenario>` | **In-game self-test** on both sides (`mission` / `counterbattery` / `elevation` / `token` / `teleprinter` / `shell` / `authority` / `snapshot`): drives real game state and logs `[CoopTest]` PASS/FAIL/VAL lines; checked by `scripts\dualtest.ps1 -SelfTest <scenario> -Verify`, or run every scenario with `scripts\selftest-all.ps1`. See `docs/DEVELOPMENT.md`. |
 
 `scripts/dualtest.ps1`:
 
 ```powershell
 # Same-machine, NO Steam (local TCP loopback — needs a second game install):
-.\scripts\dualtest.ps1 -Local -HostGame G:\...\Iron Nest Heavy Turret Simulator -ClientGame D:\...\Iron Nest Heavy Turret Simulator
+.\scripts\dualtest.ps1 -Local -HostGame <GameDir> -ClientGame <ClientGame>
 
 # Steam mode (two Steam sessions/accounts):
-.\scripts\dualtest.ps1 -HostGame G:\... -ClientGame D:\...
+.\scripts\dualtest.ps1 -HostGame <GameDir> -ClientGame <ClientGame>
 ```
 
 > **Local mode**: uses a local TCP loopback transport instead of Steam P2P — the
@@ -124,13 +127,24 @@ Copy-Item scripts\env.example.ps1 scripts\env.ps1
 ## Directory Layout
 
 ```
-src/OpenNestCoop/   BepInEx plugin source (Net / GameSync / Patches / UI)
-src/OpenNestCore/   Platform-independent library: UI kit (UiKit/UiSpriteBank), Tasks (custom mission framework), extensions
-src/OpenNestCoop.MelonMod/   MelonLoader adapter project (#if MELONLOADER)
-tools/              AsmDump (assembly recon)
-scripts/            deploy.ps1, env.ps1 / env.example.ps1, dualtest.ps1, package.ps1
-docs/               API.md, DEVELOPMENT.md, LOBBY.md, NATIVE_UI.md, TASK_SYSTEM.md, CUSTOM_MISSION.md, …
+src/OpenNestCoop/             BepInEx 6 IL2CPP plugin source (Net / GameSync / SyncV2 / Patches / UI / Core)
+src/OpenNestCoop.MelonMod/    MelonLoader adapter project (shares the same sources, #if MELONLOADER)
+src/OpenNestCore/             Platform-independent library: UiKit, Tasks (custom mission framework), extensions
+src/OpenNestUIKit/            Native UI kit: declarative menus, layout engine, theme (both loaders)
+src/OpenNestUIKit.API/        UI kit contract assembly for third parties (soft dependency)
+src/OpenNestModMenu/          Standalone mod menu: list / settings / debug, load-order management
+src/OpenNestModMenu.API/      Mod menu contract assembly for third parties (soft dependency)
+src/OpenNestUIKit.Test/       UI kit test mod (scripted clicks / drags / assertions)
+tests/MapSnapshotCodec.Checks/  Headless checks: snapshot codec, document sync, transport (no game needed)
+examples/                     Custom mission (CSM) samples: csm / csm_native / csm_selftest / csm_tutorial
+samples/                      Third-party UI kit integration samples (BepInEx / MelonLoader)
+scripts/                      deploy.ps1, env.ps1 / env.example.ps1, dualtest.ps1, selftest-all.ps1, verify-dualtest.ps1, package.ps1, slice-tool.ps1
+tools/                        AsmDump & friends (assembly recon) + playerbundle sample (most of it not committed)
+docs/                         API.md, DEVELOPMENT.md, ARCHITECTURE.md, UI_KIT*.md, LAN.md, CONFIG.md, …
 ```
+
+> `deploy/` (Steam Headless / local game copies), `ref/` (decompiled reference), `release/` (packaged
+> zips) and `runlog/` are local-only and gitignored.
 
 ## Contributing
 
@@ -144,8 +158,9 @@ docs/               API.md, DEVELOPMENT.md, LOBBY.md, NATIVE_UI.md, TASK_SYSTEM.
 
 ## Third-Party Assets
 
-The optional player avatar model shipped as a model example (`Models/player.bundle`)
-is based on a third-party model, used with attribution under its CC BY 4.0 license:
+The optional player avatar model shipped as a model example
+(`tools/playerbundle/BundleOut/player.bundle`) is based on a third-party model, used with
+attribution under its CC BY 4.0 license:
 
 > *German WW2 Soldier* by nisuaia.
 > Source: [https://sketchfab.com/3d-models/german-ww2-soldier-c0302a245520419e8ea78ee30c54b4c8](https://sketchfab.com/3d-models/german-ww2-soldier-c0302a245520419e8ea78ee30c54b4c8)

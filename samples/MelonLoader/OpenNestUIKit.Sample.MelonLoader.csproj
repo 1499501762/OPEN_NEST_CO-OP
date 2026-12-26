@@ -12,7 +12,7 @@
       Point -p:ClientGame at a game that has MelonLoader 0.7.3 installed (its interop assemblies
       live in <Game>\MelonLoader\). GameDir is only used to locate 0Harmony at compile time.
     -->
-    <GameDir Condition="'$(GameDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
     <ClientGame Condition="'$(ClientGame)'==''">$(GameDir)</ClientGame>
     <MLBase>$(ClientGame)</MLBase>
     <MLCore>$(ClientGame)\MelonLoader\net6</MLCore>

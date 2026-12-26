@@ -10,13 +10,15 @@
     <Version>0.1.0</Version>
     <!-- 通用工具库：OpenNest 联机模组的平台无关通用能力（日志 / 化身扩展 API / AssetBundle IL2CPP 工具）。
          给第三方模组开发者引用本 dll；OpenNestCoop/MelonMod 通过链接源码使用（避免 interop 双平台兼容问题）。 -->
-    <GameDir Condition="'$(GameDir)'==''">C:\Iron Nest Heavy Turret Simulator</GameDir>
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
     <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
     <!-- MelonLoader interop 目录。注意：两加载器的 Il2CppInterop.Runtime 版本不同
          （BepInEx 1.5.3 / MelonLoader 1.5.1），第三方跨平台引用需用对应平台编译的 dll。 -->
-    <MelonLoaderDir Condition="'$(MelonLoaderDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator\MelonLoader</MelonLoaderDir>
+    <MelonLoaderDir Condition="'$(MelonLoaderDir)'=='' and '$(ClientGame)'!=''">$(ClientGame)\MelonLoader</MelonLoaderDir>
     <!-- 双平台互操作切换：-p:UseMelonLoaderInterop=true 时按 MelonLoader interop 编译 -->
     <UseMelonLoaderInterop Condition="'$(UseMelonLoaderInterop)'==''">false</UseMelonLoaderInterop>
+    <!-- ML interop 编译需要第二个游戏安装（MelonLoader 宿主）→ ClientGame 必填 -->
+    <OpenNestRequiresClientGame Condition="'$(UseMelonLoaderInterop)'=='true'">true</OpenNestRequiresClientGame>
     <InteropRoot Condition="'$(UseMelonLoaderInterop)'=='true'">$(MelonLoaderDir)\Il2CppAssemblies</InteropRoot>
     <InteropRoot Condition="'$(UseMelonLoaderInterop)'!='true'">$(BepInExDir)\interop</InteropRoot>
     <InteropCore Condition="'$(UseMelonLoaderInterop)'=='true'">$(MelonLoaderDir)\net6</InteropCore>

@@ -36,6 +36,7 @@
 >   ④ 新增测试命令 `escmode / clicknative / injectdiag / uninject / rects / chain / pageopen / pageback / pageclose`（见 `docs/UI_KIT_TEST.md`）。
 
 > **更新记录**：
+> - 2026-11-06 仓库目录去本机化：UIKit 独立仓库的本地发布目录改为 `<UIKit 公开仓目录>` 占位符。
 > - 2026-09-13（四十六）**中文输入：拼音尾巴 + 一次“切不了了”的回归（结论修正）**（用户：“中文输入会跟随拼音变成‘中文zhong'wen’这样” → 修完又报“中文输入切不了了”）：
 >   ① **通道模型（之前判反了，这里是实测修正）**：`GCS_RESULTSTR`（原生串）在某些输入法/Unity 组合下给的是
 >      **未转换的拼音**（`zhong'wen`），而 **转换后的汉字在“组合结束那一刻”的 `compositionString`** 里。
@@ -250,7 +251,7 @@
 >      （本机现已安装 `gh` 2.100.0 并登录 `1499501762`，发布流程以 `gh` 为首选；完整坑表见公开仓 `docs/PUBLISH.md` §七。）
 > - 2026-09-13（三十三）**拆分成独立公开仓库 + 发首个版本 `0.0.1-Alpha-1`**（用户：“创建一个新公开仓库，推代码，release 第一个版本
 >   0.0.1-Alpha-1(Pre-release)”“协议和贡献模仿 OpenNestModMenu”）：
->   ① **新仓库** = `d:\Dev\Open-Nest-UIKit`（对应 GitHub `1499501762/Open-Nest-UIKit`，Public），按家族“一模组一仓库”惯例与主仓库分离；
+>   ① **新仓库** = `<UIKit 公开仓目录>`（对应 GitHub `1499501762/Open-Nest-UIKit`，Public），按家族“一模组一仓库”惯例与主仓库分离；
 >      只含 `src\OpenNestUIKit{,.API,.MelonMod,.Test,.Test.MelonMod}`、`docs\UI_KIT{,_SLICE,_TEST}.md`、
 >      `tools\slice_tool.py`、`scripts\slice-tool.ps1`、`LICENSE`（AGPL-3.0，与主仓库同一份）+ 新增
 >      `README.md` / `CONTRIBUTING.md` / `docs\PUBLISH.md` / `docs\RELEASE_NOTES.md` / `scripts\package.ps1` / `.gitignore`；
@@ -267,8 +268,8 @@
 >   ④ **已发布**（2026-09-13）：公开仓库 <https://github.com/1499501762/Open-Nest-UIKit>（commit `1abcd5a`，tag `v0.0.1-Alpha-1`），
 >      Release id `387838334`，**已勾 Pre-release**，正文 = `docs/RELEASE_NOTES.md`，资产 = 上述两个 zip（168.8 / 168.6 KB）；
 >      topics = `bepinex, bepinex-plugin, il2cpp, iron-nest, melonloader, ui, ui-library, unity-mod`。
->      发布前脱敏：本机路径/用户名 = 0、闭源模组名 = 0（`UiInputGuard.cs` 里引用了某个闭源模组的类型名，
->      已改成“官方联机 UI 用的也是这一档”—— **公开树里连名字都不要出现**）。
+>      发布前脱敏：本机路径/用户名 = 0、其他模组的名称/类型名 = 0（`UiInputGuard.cs` 里曾引用某个闭源模组的类型名，
+>      已改为只描述层级取值本身 —— **公开树里连名字都不要出现**）。
 >      **克隆校验**：`git clone --branch v0.0.1-Alpha-1` → 94 文件 → 双端 `dotnet build` 0 错（BepInEx 0 警 / ML 端仅 0Harmony 引用告警，属本机环境）。
 >      发布手法与三条坑（PS 脚本必须纯 ASCII、`$ErrorActionPreference='Stop'` 会被 git stderr 误伤、
 >      `ConvertTo-Json` 把长正文膨胀成 454 KB 被 GitHub 拒）见新仓库 `docs\PUBLISH.md` §六。
@@ -927,7 +928,7 @@ src/OpenNestUIKit/                    主体（BepInEx 壳 + 全部 Unity 代码
 
 ### 5.2 菜单窗口
 
-`UiMenuWindow` 负责：画布（`sortingOrder = 32766`，抄 `CoopUIManager`/官方联机的权威做法）、窗口底板、
+`UiMenuWindow` 负责：画布（`sortingOrder = 32766`，与 `CoopUIManager` 一致的定稿做法）、窗口底板、
 标题栏（标题 + 面包屑 + 返回 + 关闭）、内容区、底栏（状态/操作反馈）、开关编排：
 
 `Open()` → `UiInputGuard.Apply` + `UiEscapeGuard.Block(true)` + 光标覆盖判定；

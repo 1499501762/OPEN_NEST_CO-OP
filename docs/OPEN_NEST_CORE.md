@@ -5,6 +5,7 @@
 
 ## 更新记录
 
+- 2026-11-06 示例路径去本机化：`G:\...\Models\player.bundle` 改为 `<GameDir>\Models\player.bundle`。
 - 2026-08-23 新增 `OpenNestCore.Tasks` 自定义任务框架（平台无关任务图引擎 + JSON/脚本定义 + 运行时 + 桥接契约），详见 `docs/CUSTOM_MISSION.md`。
 - 2026-08-23 新增 `OpenNestCore.UI` 原生 UI 桥接（INativeUiService + NativeUi 门面 + UGUI 工具集 UiKit），详见 `docs/NATIVE_UI.md`。
 
@@ -142,7 +143,7 @@ IL2CPP 踩坑经验封装：该游戏托管 `LoadFromFile`/`LoadFromMemory` 被�
 using OpenNestCore.Assets;
 
 // 1) 静态入口：加载或引用+1（同路径已加载则共享同一句柄 + FileStream）
-var h = AssetBundleIron.Load(@"G:\...\Models\player.bundle");
+var h = AssetBundleIron.Load(@"<GameDir>\Models\player.bundle");
 if (h == null) { /* 加载失败 */ }
 
 // 2) 实例方法：加载预置（按候选名逐一尝试，兜底取第一个 GameObject）

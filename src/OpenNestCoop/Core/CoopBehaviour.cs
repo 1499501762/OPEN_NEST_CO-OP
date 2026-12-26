@@ -46,6 +46,10 @@ public class CoopBehaviour : MonoBehaviour
             try { OpenNestCoop.GameSync.OncMissionBridge.Update(Time.unscaledDeltaTime); }
             catch (System.Exception ex) { CoopRuntime.LogSource?.LogWarning($"[CoopBehaviour] OncMission Update: {ex.Message}"); }
 
+            // 游戏内自测驱动（--coop-selftest=<scenario>）：仅命令行开启时运行，输出 [CoopTest] 行
+            try { CoopSelfTest.Tick(Time.unscaledDeltaTime); }
+            catch (System.Exception ex) { CoopRuntime.LogSource?.LogWarning($"[CoopBehaviour] CoopSelfTest tick: {ex.Message}"); }
+
             // 检测会话状态变化：进入联机时移除“失焦暂停”残留
             if (net != null && net.State != _lastState)
             {

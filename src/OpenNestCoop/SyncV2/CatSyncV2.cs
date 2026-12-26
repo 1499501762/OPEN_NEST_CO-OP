@@ -51,14 +51,14 @@ public sealed class CatSyncV2 : ISyncedModule
     private int _sendLog, _recvLog;
 
     // 猫实例缓存（A2：场景切换即时刷新 + 3s 兜底；顺序 = FindObjectsOfType，跨端索引一致依赖）
-    private static CatController[] _catCache;
+    private static PetController[] _catCache;
     private static float _catCacheTimer;
     private static int _lastSceneIdx = int.MinValue;
 
     private sealed class HostState { public Vector3 Pos; public float Yaw; public int State; public Vector3 Dest; public bool HasDest; }
-    private readonly Dictionary<CatController, HostState> _hostStates = new();
+    private readonly Dictionary<PetController, HostState> _hostStates = new();
 
-    private static CatController[] GetCats()
+    private static PetController[] GetCats()
     {
         int sceneIdx = UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex;
         if (sceneIdx != _lastSceneIdx) { _lastSceneIdx = sceneIdx; return RefreshCats(); }
@@ -67,7 +67,7 @@ public sealed class CatSyncV2 : ISyncedModule
         return _catCache;
     }
 
-    private static CatController[] RefreshCats() => _catCache = UnityEngine.Object.FindObjectsOfType<CatController>();
+    private static PetController[] RefreshCats() => _catCache = UnityEngine.Object.FindObjectsOfType<PetController>();
 
     public void Tick(float dt)
     {
@@ -94,7 +94,7 @@ public sealed class CatSyncV2 : ISyncedModule
             var cats = GetCats();
             if (cats == null || cats.Length == 0)
             {
-                if ((++_sendLog % 30) == 1) CoopRuntime.LogSource?.LogInfo("[CatSyncV2] CatController not found");
+                if ((++_sendLog % 30) == 1) CoopRuntime.LogSource?.LogInfo("[CatSyncV2] PetController not found");
                 return;
             }
             int n = Math.Min(cats.Length, MaxCats);
@@ -167,12 +167,12 @@ public sealed class CatSyncV2 : ISyncedModule
     private void ClientCheckHardSync()
     {
         if (_hostStates.Count == 0) return;
-        List<CatController> gone = null;
+        List<PetController> gone = null;
         using var e = _hostStates.GetEnumerator();
         while (e.MoveNext())
         {
             var c = e.Current.Key;
-            if (c == null) { (gone ??= new List<CatController>()).Add(c); continue; }
+            if (c == null) { (gone ??= new List<PetController>()).Add(c); continue; }
             var hs = e.Current.Value;
             if (IsCatHeld(c)) continue;      // 本端拾取中，位置本地控制
             if (hs.State == 4) continue;     // 被持有（任意端）：位置由持有端控制，跳过防 warp 抽搐
@@ -197,7 +197,7 @@ public sealed class CatSyncV2 : ISyncedModule
         {
             var cats = GetCats();
             if (cats == null || cats.Length == 0) return;
-            var held = new List<(int idx, CatController c)>();
+            var held = new List<(int idx, PetController c)>();
             for (int i = 0; i < cats.Length && i < MaxCats; i++)
             {
                 var c = cats[i];
@@ -283,7 +283,7 @@ public sealed class CatSyncV2 : ISyncedModule
     }
 
     /// <summary>软同步：主机 AI 权威决策 → 客机本地执行（状态/计时器/动画 + SetDestination）。</summary>
-    private static void ApplyHostAI(CatController c, byte state, Vector3 dest, float actTimer, float actDur,
+    private static void ApplyHostAI(PetController c, byte state, Vector3 dest, float actTimer, float actDur,
                                     bool isLoop, float afterLoop, string loopEnd, int animHash, float animTime)
     {
         if (c == null) return;
@@ -323,7 +323,7 @@ public sealed class CatSyncV2 : ISyncedModule
         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"[CatSyncV2] ApplyHostAI: {ex.Message}"); }
     }
 
-    private void HostApplyHeldFrom(ulong from, int n, NetDataReader r, CatController[] cats, byte[] originalData)
+    private void HostApplyHeldFrom(ulong from, int n, NetDataReader r, PetController[] cats, byte[] originalData)
     {
         try
         {
@@ -375,7 +375,7 @@ public sealed class CatSyncV2 : ISyncedModule
     // ---------------- 交互事件（→ EventLayer，Operator） ----------------
 
     /// <summary>本地玩家-猫交互（Harmony patch 调用）→ 经 EventLayer 广播。ev: 1=拾起 2=放下 3=驱赶 4=抚摸 5=打断。</summary>
-    public void OnLocalCatEvent(CatController cat, byte ev)
+    public void OnLocalCatEvent(PetController cat, byte ev)
     {
         if (IsApplyingCat || cat == null || !Store.IsOnline) return; // 应用远端事件时不重复上报（防环）
         // 配置开关（docs/CONFIG.md `[Sync] CatSync`）：关 → 不上报猫交互事件
@@ -435,7 +435,7 @@ public sealed class CatSyncV2 : ISyncedModule
 
     // ---------------- 工具 ----------------
 
-    private static int IndexOf(CatController target)
+    private static int IndexOf(PetController target)
     {
         try
         {
@@ -448,7 +448,7 @@ public sealed class CatSyncV2 : ISyncedModule
         return -1;
     }
 
-    private static bool IsCatHeld(CatController c)
+    private static bool IsCatHeld(PetController c)
     {
         try
         {

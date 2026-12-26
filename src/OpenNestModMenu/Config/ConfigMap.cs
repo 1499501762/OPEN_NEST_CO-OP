@@ -16,7 +16,7 @@ namespace OpenNestModMenu.Config;
 /// 形如：
 /// <code>
 /// [Config]
-/// OpenNestCoop.MelonMod = D:\...\UserData\OpenNestCoop.cfg
+/// OpenNestCoop.MelonMod = <GameDir>\UserData\OpenNestCoop.cfg
 /// </code>
 ///
 /// 只保存**启发式命中**（变体/模糊/MelonPreferences）；精确命中（id 或 BepInEx GUID 直接对上）本来就是确定的，

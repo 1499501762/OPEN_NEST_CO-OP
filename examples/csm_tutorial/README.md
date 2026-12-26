@@ -8,7 +8,7 @@
 
 1. **部署**：`. .\scripts\env.ps1` + 构建（`src\OpenNestCoop` BepInEx 端 / `OpenNestCoop.MelonMod` MLL 端），
    `.\scripts\deploy.ps1`（⚠️ 先关游戏再部署）。
-2. **放任务**：把要测的 `tutorial_XX.json` 复制到游戏根目录 `CSM/`（`C:\Iron Nest Heavy Turret Simulator\CSM\`），
+2. **放任务**：把要测的 `tutorial_XX.json` 复制到游戏根目录 `CSM/`（`<GameDir>\CSM\`），
    启动游戏即自动注册；进选任务面板点对应卡片（或代码 `OncMissionBridge.Start("tutorial.01.basic")`）。
 3. **看日志**：注册 `OncMission registered` → 节点执行 `OncMission node '<id>'` → 结束
    `OncMission completed/failed`。详细测试指南见 `docs/CUSTOM_MISSION.md` 第 16 节。

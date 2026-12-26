@@ -12,7 +12,7 @@
       It references ONLY the contract assembly (OpenNestUIKit.API), never the mod itself.
       Point -p:GameDir at a game that has BepInEx 6 (IL2CPP) installed.
     -->
-    <GameDir Condition="'$(GameDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
     <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
   </PropertyGroup>
 

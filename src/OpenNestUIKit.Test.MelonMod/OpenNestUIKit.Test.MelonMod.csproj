@@ -10,8 +10,9 @@
     <Version>0.0.1-Alpha-4</Version>
     <!-- OpenNestUIKit.Test —— 测试模组（MelonLoader 版）：与 BepInEx 版共用同一份源码，只换入口壳。 -->
     <DefineConstants>$(DefineConstants);MELONLOADER</DefineConstants>
-    <GameDir Condition="'$(GameDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
-    <ClientGame Condition="'$(ClientGame)'==''">C:\Iron Nest Heavy Turret Simulator</ClientGame>
+    <!-- 游戏目录来自环境变量 GameDir / ClientGame（scripts/env.ps1）或 Directory.Build.local.props；本仓库不保存本机路径 -->
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
+    <OpenNestRequiresClientGame>true</OpenNestRequiresClientGame>
     <MLBase>$(ClientGame)</MLBase>
     <MLCore>$(ClientGame)\MelonLoader\net6</MLCore>
   </PropertyGroup>

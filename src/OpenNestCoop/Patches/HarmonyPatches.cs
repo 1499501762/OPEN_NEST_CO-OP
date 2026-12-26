@@ -70,7 +70,8 @@ public static class HarmonyPatches
         TryPatch(typeof(DialInteractable), "OnEnable", postfix: nameof(PostControlEnable));
         TryPatch(typeof(LinearSliderInteractable), "OnEnable", postfix: nameof(PostControlEnable));
         TryPatch(typeof(SliderEnergyMomentumSpinner), "OnEnable", postfix: nameof(PostControlEnable));
-        TryPatch(typeof(TurretController), "OnEnable", postfix: nameof(PostControlEnable));
+        // TurretController has no OnEnable override in the interop (checked by InteropContractChecks);
+        // ControlSync Rescan (scene change + 30s fallback) registers its controls instead.
         // ⚠️ 2026-08-26：.Charge Dial（弹药类型选择，棘爪档位盘）偶发不同步——疑似值源问题。
         // patch DialValueEventWatcher.HandleDialValueChanged（拨动值变化事件）→ 读三个候选字段
         // （accumulatedValue / currentRotationAngle / detentCurrentAngle）+ 路径，确认正确值源。
@@ -79,18 +80,18 @@ public static class HarmonyPatches
         // 必须 patch 方法：OnChargeButtonPressed（选药量）+ OnLoadChargesPressed（投放）→ 广播 → 对端执行（含按钮动画+逻辑）
         TryPatch(typeof(PowderChargeController), "OnChargeButtonPressed", prefix: nameof(PrePowderSelect));
         TryPatch(typeof(PowderChargeController), "OnLoadChargesPressed", prefix: nameof(PrePowderLoad));
-        // ⚠️ 2026-08-26：铁巢（TurretController）位置同步——patch MoveTurret/SetTurretLocation（对齐
-        // 官方联机 NestMoveBridge）。铁巢位置两端一致 → 追踪器（炮弹从铁巢坐标发射到着弹点）轨迹一致。
+        // ⚠️ 2026-08-26：铁巢（TurretController）位置同步——patch MoveTurret/SetTurretLocation（主机权威）。
+        // 铁巢位置两端一致 → 追踪器（炮弹从铁巢坐标发射到着弹点）轨迹一致。
         // 主机权威：主机移动铁巢 postfix 广播，客机拦截本地移动（prefix）+ 接收广播应用（防环）。
-        // ⚠️ 必须显式指定参数类型（Vector3）：AccessTools.Method 无参数类型在 IL2CPP 下找不到
-        // MoveTurret/SetTurretLocation（有 Vector3 参数）→ patch 失败 → 铁巢位置同步不生效。
+        // ⚠️ 必须显式指定参数类型：AccessTools.Method 无参数类型在 IL2CPP 下会找不到/歧义。
+        // 12/7 interop: MoveTurret(Vector3 worldPos, bool dodgeCounterBattery)、SetTurretLocation(Vector3 worldPos)。
         {
             var ttType = typeof(TurretController);
-            var miMove = AccessTools.Method(ttType, "MoveTurret", new[] { typeof(Vector3) });
+            var miMove = AccessTools.Method(ttType, "MoveTurret", new[] { typeof(Vector3), typeof(bool) });
             var miSet = AccessTools.Method(ttType, "SetTurretLocation", new[] { typeof(Vector3) });
             if (miMove != null) TryPatchMethod(ttType, "MoveTurret", miMove,
                 prefix: nameof(NestSync.PreTurretMove), postfix: nameof(NestSync.PostTurretMove));
-            else CoopRuntime.LogSource?.LogWarning("Harmony: TurretController.MoveTurret not found (Vector3)");
+            else CoopRuntime.LogSource?.LogWarning("Harmony: TurretController.MoveTurret (Vector3, bool) not found");
             if (miSet != null) TryPatchMethod(ttType, "SetTurretLocation", miSet,
                 prefix: nameof(NestSync.PreTurretMove), postfix: nameof(NestSync.PostTurretSetLocation));
             else CoopRuntime.LogSource?.LogWarning("Harmony: TurretController.SetTurretLocation not found (Vector3)");
@@ -116,9 +117,13 @@ public static class HarmonyPatches
         // 多人模式移除“失焦暂停”：游戏切出去（虚拟机/Alt-Tab）自动暂停，联机时拦截
         TryPatch(typeof(PauseManager), "OnApplicationFocus", prefix: nameof(PreAppFocus));
         // 任务过渡事件（完成/失败/重载/回菜单）：主机/操作端触发 → 广播 → 对端执行同样操作（MissionEventSync）
+        // ⚠️ 2026-12-26：游戏 12/7 更新给 MarkMissionComplete/Failed 新增 (bool, MapEntity instigator) 重载
+        // → 无参类型 AccessTools.Method 会 Ambiguous match；实际调用的是新重载（旧重载 CallerCount=0），显式指定签名。
         TryPatch(typeof(MissionManager), "FinishMission", prefix: nameof(PreMissionFinish));
-        TryPatch(typeof(MissionManager), "MarkMissionComplete", prefix: nameof(PreMissionComplete));
-        TryPatch(typeof(MissionManager), "MarkMissionFailed", prefix: nameof(PreMissionFailed));
+        TryPatch(typeof(MissionManager), "MarkMissionComplete", prefix: nameof(PreMissionComplete),
+            parameters: new[] { typeof(bool), typeof(MapEntity) });
+        TryPatch(typeof(MissionManager), "MarkMissionFailed", prefix: nameof(PreMissionFailed),
+            parameters: new[] { typeof(bool), typeof(MapEntity) });
         TryPatch(typeof(MissionManager), "ReloadCurrentMission", prefix: nameof(PreMissionReload));
         TryPatch(typeof(MissionManager), "ReturnToMap", prefix: nameof(PreMissionReturnMap));
         TryPatch(typeof(MissionManager), "EndOperationAndReturnToMenu", prefix: nameof(PreMissionEndOperation));
@@ -134,15 +139,16 @@ public static class HarmonyPatches
         // ⚠️ 2026-08-31：列车/移动目标（FireMission.MoveMapEntity 连续移动，startedAt/endsAt 时间戳插值）——
         // 两端任务图各自触发 MoveMapEntity 且时间戳基准不同 → 两端列车插值相位不同 → 位置漂移（“列车不同步”）。
         // ⚠️ 两个重载（4参/6参）都 patch；显式参数类型（MapEntity + Vector3）避免 AccessTools 无参类型找不到。
+        // ⚠️ 2026-12-26：游戏 12/7 更新在末尾追加了 MapEntity instigator 参数 → 5 参 / 7 参重载（4/6 参已不存在）。
         {
             var fmType = typeof(FireMission);
-            var miMove4 = AccessTools.Method(fmType, "MoveMapEntity", new[] { typeof(MapEntity), typeof(Vector3), typeof(bool), typeof(float) });
-            var miMove6 = AccessTools.Method(fmType, "MoveMapEntity", new[] { typeof(MapEntity), typeof(Vector3), typeof(bool), typeof(float), typeof(double), typeof(double) });
+            var miMove5 = AccessTools.Method(fmType, "MoveMapEntity", new[] { typeof(MapEntity), typeof(Vector3), typeof(bool), typeof(float), typeof(MapEntity) });
+            var miMove7 = AccessTools.Method(fmType, "MoveMapEntity", new[] { typeof(MapEntity), typeof(Vector3), typeof(bool), typeof(float), typeof(double), typeof(double), typeof(MapEntity) });
             var preMove = new HarmonyMethod(AccessTools.Method(typeof(HarmonyPatches), nameof(PreMoveMapEntity)));
-            if (miMove4 != null) _harmony.Patch(miMove4, prefix: preMove);
-            else CoopRuntime.LogSource?.LogWarning("Harmony: FireMission.MoveMapEntity (4-arg) not found");
-            if (miMove6 != null) _harmony.Patch(miMove6, prefix: preMove);
-            else CoopRuntime.LogSource?.LogWarning("Harmony: FireMission.MoveMapEntity (6-arg) not found");
+            if (miMove5 != null) _harmony.Patch(miMove5, prefix: preMove);
+            else CoopRuntime.LogSource?.LogWarning("Harmony: FireMission.MoveMapEntity (5-arg) not found");
+            if (miMove7 != null) _harmony.Patch(miMove7, prefix: preMove);
+            else CoopRuntime.LogSource?.LogWarning("Harmony: FireMission.MoveMapEntity (7-arg) not found");
         }
         // ⚠️ 2026-09-05 撤销 State_MoveMapEntity.OnEnter patch（任务图同步实验）：该 patch 客机 return false 拦截本地
         // OnEnter，但主机 Resolve 广播链路在 killwave 场景未触发/失败 → 客机列车移动被拦截且无广播驱动 → "客机列车
@@ -176,14 +182,14 @@ public static class HarmonyPatches
         // （谁操作谁发；对端执行 StartCarrying/StopCarrying/ShooCat/PetTheCat，IsApplyingCat 防环）
         TryPatch(typeof(CatPickUpHandler), "ExecutePickUp", postfix: nameof(PostCatPickUp));
         TryPatch(typeof(CatPickUpHandler), "ExecuteDrop", postfix: nameof(PostCatDrop));
-        // 放下：patch CatController.StopCarrying（游戏放下最终都调它——ExecuteDrop/ExecuteExternalDrop/OnDropPerformed
+        // 放下：patch PetController.StopCarrying（游戏放下最终都调它——ExecuteDrop/ExecuteExternalDrop/OnDropPerformed
         // 都汇到这里；ExecuteDrop patch 曾未触发（放下不走它））。IsApplyingCat 防环避免应用远端放下时重复广播。
-        TryPatch(typeof(CatController), "StopCarrying", postfix: nameof(PostCatStopCarrying));
-        // 驱赶：patch CatController.ShooCat（ExecuteShoo 内部最终调它，能拿到精确猫实例）
-        TryPatch(typeof(CatController), "ShooCat", postfix: nameof(PostCatShoo));
-        TryPatch(typeof(CatController), "PetTheCat", postfix: nameof(PostCatPet));
+        TryPatch(typeof(PetController), "StopCarrying", postfix: nameof(PostCatStopCarrying));
+        // 驱赶：patch PetController.ShooCat（ExecuteShoo 内部最终调它，能拿到精确猫实例）
+        TryPatch(typeof(PetController), "ShooCat", postfix: nameof(PostCatShoo));
+        TryPatch(typeof(PetController), "PetTheCat", postfix: nameof(PostCatPet));
         // 打断（玩家撞到猫/交互打断）：对端复现同样打断 → AI 状态一致
-        TryPatch(typeof(CatController), "InterruptCat", postfix: nameof(PostCatInterrupt));
+        TryPatch(typeof(PetController), "InterruptCat", postfix: nameof(PostCatInterrupt));
         // 中文输入法（IME）方案（验证后确定）：
         // TMP_InputField 只唤起 IME（系统级弹出），但**字符事件不路由到它**（独立 Canvas，
         // 诊断确认 TMP_InputField.text 始终为空）→ 轮询 text 无字符。
@@ -226,11 +232,11 @@ public static class HarmonyPatches
         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"Harmony main menu entry: {ex.Message}"); }
     }
 
-    private static void TryPatch(Type target, string method, string prefix = null, string postfix = null)
+    private static void TryPatch(Type target, string method, string prefix = null, string postfix = null, Type[] parameters = null)
     {
         try
         {
-            var mi = AccessTools.Method(target, method);
+            var mi = parameters == null ? AccessTools.Method(target, method) : AccessTools.Method(target, method, parameters);
             if (mi == null)
             {
                 CoopRuntime.LogSource?.LogWarning($"Harmony: cannot find {target.Name}.{method}");
@@ -378,16 +384,21 @@ public static class HarmonyPatches
         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"Harmony post request fire: {ex.Message}"); }
     }
 
-    private static void PreSpawnOne(CounterBatteryCinematicImpactSpawner __instance)
+    private static bool PreSpawnOne(CounterBatteryCinematicImpactSpawner __instance)
     {
+        var net = CoopRuntime.Net;
+        if (!OpenNestCoop.Net.AutoJoin.WantNewSync && net != null
+            && net.State == SessionState.Joined && !CounterBatterySync.IsApplyingHostSpawn)
+            return false;
         // A1：脚本化模块事件——反炮兵来袭（脚本模块可订阅 counterbattery）
         try { OpenNestCoop.GameSync.OncMissionBridge.Raise("counterbattery"); } catch { }
         try
         {
-            if (OpenNestCoop.Net.AutoJoin.WantNewSync) { SyncV2.CounterBatterySyncV2.Instance.OnLocalSpawn(); return; }
+            if (OpenNestCoop.Net.AutoJoin.WantNewSync) { SyncV2.CounterBatterySyncV2.Instance.OnLocalSpawn(); return true; }
             CounterBatterySync.Instance?.OnLocalSpawn();
         }
         catch (System.Exception ex) { CoopRuntime.LogSource?.LogWarning($"Harmony PreSpawnOne: {ex.Message}"); }
+        return true;
     }
 
     // ---------------- 着弹/炮弹诊断（2026-08-23）----------------
@@ -717,38 +728,70 @@ public static class HarmonyPatches
 
     private static bool PreMissionFinish()
     {
+        if (!AllowLocalMissionOutcome()) return false;
         NotifyMissionEvent(MissionEventSync.EvFinish, false);
         return true;
     }
 
     private static bool PreMissionComplete(bool __0)
     {
+        if (!AllowLocalMissionOutcome()) return false;
         NotifyMissionEvent(MissionEventSync.EvComplete, __0);
         return true;
     }
 
     private static bool PreMissionFailed(bool __0)
     {
+        if (!AllowLocalMissionOutcome()) return false;
         NotifyMissionEvent(MissionEventSync.EvFailed, __0);
         return true;
     }
 
     private static bool PreMissionReload()
     {
+        if (!PrepareLocalMissionNavigation()) return false;
         NotifyMissionEvent(MissionEventSync.EvReload, false);
         return true;
     }
 
+    private static bool AllowLocalMissionOutcome()
+    {
+        if (OpenNestCoop.Net.AutoJoin.WantNewSync) return true;
+        var net = CoopRuntime.Net;
+        return net == null || net.IsHost || net.State != SessionState.Joined || MissionEventSync.IsApplying;
+    }
+
     private static bool PreMissionReturnMap()
     {
+        if (!PrepareLocalMissionNavigation()) return false;
         NotifyMissionEvent(MissionEventSync.EvReturnMap, false);
         return true;
     }
 
     private static bool PreMissionEndOperation()
     {
+        if (!PrepareLocalMissionNavigation()) return false;
         NotifyMissionEvent(MissionEventSync.EvEndOperation, false);
         return true;
+    }
+
+    private static bool PrepareLocalMissionNavigation()
+    {
+        if (OpenNestCoop.Net.AutoJoin.WantNewSync) return true;
+        var net = CoopRuntime.Net;
+        if (net == null || !SessionAuthority.LeaveBeforeLocalNavigation(net.IsHost,
+                net.State == SessionState.Joined, MissionEventSync.IsApplying)) return true;
+        try
+        {
+            net.LeaveSession();
+            CoopRuntime.LogSource?.LogInfo("[MissionEvent] guest local navigation: left session without changing host mission");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CoopRuntime.LogSource?.LogWarning($"[MissionEvent] guest disconnect failed: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>任务过渡事件通知（方案感知）：--sync new 走 MissionEventSyncV2（EventLayer），默认 old 走 V1。</summary>
@@ -1166,43 +1209,43 @@ public static class HarmonyPatches
     // ---------------- 玩家-猫交互事件（软同步） ----------------
 
     /// <summary>拾起：CatPickUpHandler.ExecutePickUp 后 → 广播（ev=1）。</summary>
-    private static void PostCatPickUp(CatController cat)
+    private static void PostCatPickUp(PetController cat)
     {
         NotifyCatEvent(cat, 1);
     }
 
     /// <summary>放下：CatPickUpHandler.ExecuteDrop 后 → 广播（ev=2）。</summary>
-    private static void PostCatDrop(CatController cat)
+    private static void PostCatDrop(PetController cat)
     {
         NotifyCatEvent(cat, 2);
     }
 
-    /// <summary>放下（兜底）：CatController.StopCarrying 后 → 广播（ev=2）。</summary>
-    private static void PostCatStopCarrying(CatController __instance)
+    /// <summary>放下（兜底）：PetController.StopCarrying 后 → 广播（ev=2）。</summary>
+    private static void PostCatStopCarrying(PetController __instance)
     {
         NotifyCatEvent(__instance, 2);
     }
 
-    /// <summary>驱赶：CatController.ShooCat 后 → 广播（ev=3，对端 ShooCat(false) 复现）。</summary>
-    private static void PostCatShoo(CatController __instance)
+    /// <summary>驱赶：PetController.ShooCat 后 → 广播（ev=3，对端 ShooCat(false) 复现）。</summary>
+    private static void PostCatShoo(PetController __instance)
     {
         NotifyCatEvent(__instance, 3);
     }
 
-    /// <summary>抚摸：CatController.PetTheCat 后 → 广播（ev=4）。</summary>
-    private static void PostCatPet(CatController __instance)
+    /// <summary>抚摸：PetController.PetTheCat 后 → 广播（ev=4）。</summary>
+    private static void PostCatPet(PetController __instance)
     {
         NotifyCatEvent(__instance, 4);
     }
 
-    /// <summary>打断：CatController.InterruptCat 后 → 广播（ev=5）。</summary>
-    private static void PostCatInterrupt(CatController __instance)
+    /// <summary>打断：PetController.InterruptCat 后 → 广播（ev=5）。</summary>
+    private static void PostCatInterrupt(PetController __instance)
     {
         NotifyCatEvent(__instance, 5);
     }
 
     /// <summary>猫交互事件通知（方案感知）：--sync new 走 SyncV2 CatSyncV2（EventLayer，Operator）；默认 old 走 V1 CatSync。</summary>
-    private static void NotifyCatEvent(CatController cat, byte ev)
+    private static void NotifyCatEvent(PetController cat, byte ev)
     {
         try
         {

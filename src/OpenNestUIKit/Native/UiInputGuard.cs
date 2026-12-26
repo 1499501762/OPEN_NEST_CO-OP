@@ -44,7 +44,7 @@ public static class UiInputGuard
     /// <summary>游戏虚拟光标画布所在层级（游戏自己写 32767；隐藏时写 -32768）。**我们绝不占用这个值。**</summary>
     private const int CursorOrder = 32767;
 
-    /// <summary>本库画布层级（紧贴游戏光标层之下；官方联机 UI 用的也是这一档）。</summary>
+    /// <summary>本库画布层级（紧贴游戏光标层之下）。</summary>
     private const int OurOrder = CursorOrder - 1;
 
     private static readonly List<SavedRaycaster> _savedRc = new();

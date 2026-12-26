@@ -18,6 +18,7 @@ namespace OpenNestCoop.Net;
 ///   --netcap <KB/s>    发送带宽上限（模拟 Steam P2P 流量限制；0=不限）。
 ///   --netpacket <B>    单包上限（模拟 Steam unreliable ~1200B 硬限制；0=不限）。
 ///   --netloss <%>      unreliable 丢包率（0-99；模拟高频丢包）。
+///   --coop-selftest=<scenario>  游戏内自测驱动（mission / counterbattery / elevation；见 CoopSelfTest）。
 ///
 /// 用途：双开测试——
 ///   - 两个 Steam 会话（跨机/两账号）：--autohost + --autojoin（走 Steam）。
@@ -46,6 +47,8 @@ public static class AutoJoin
     public static bool WantCopyTest;
     /// <summary>排障自检：--lantab 打开联机菜单时直接选中“局域网”选项卡（无需点击）。</summary>
     public static bool WantLanTab;
+    /// <summary>游戏内自测场景（--coop-selftest=&lt;scenario&gt;；空=不启用。见 Core/CoopSelfTest.cs）。</summary>
+    public static string SelfTestScenario = "";
     /// <summary>本地模式端口。</summary>
     public static int LocalPort = NetConfig.LocalDefaultPort;
     /// <summary>网络延迟模拟：基础单向延迟 ms（--lag）。</summary>
@@ -105,6 +108,10 @@ public static class AutoJoin
                 }
                 else if (a.Equals("--copytest", StringComparison.OrdinalIgnoreCase)) WantCopyTest = true;
                 else if (a.Equals("--lantab", StringComparison.OrdinalIgnoreCase)) WantLanTab = true;
+                else if (a.StartsWith("--coop-selftest=", StringComparison.OrdinalIgnoreCase))
+                    SelfTestScenario = a.Substring("--coop-selftest=".Length).Trim();
+                else if (a.Equals("--coop-selftest", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    SelfTestScenario = (args[++i] ?? "").Trim();
                 else if (a.Equals("--localport", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
                     if (int.TryParse(args[++i], out int p) && p > 0 && p < 65536) LocalPort = p;
@@ -150,8 +157,8 @@ public static class AutoJoin
             if (LobbyFile.Length == 0)
                 LobbyFile = Path.Combine(Path.GetTempPath(), "open_nest_lobby.txt");
             bool any = WantHost || WantJoin || WantLocalHost || WantLocalJoin || WantLanHost || WantLanJoin;
-            if (any || LagMs > 0 || JitterMs > 0)
-                CoopRuntime.LogSource?.LogInfo($"[AutoJoin] args: host={WantHost} join={WantJoin} localHost={WantLocalHost} localJoin={WantLocalJoin} lanHost={WantLanHost} lanJoin={WantLanJoin} lanIp={LanIp} port={LocalPort} lag={LagMs} jitter={JitterMs}");
+            if (any || LagMs > 0 || JitterMs > 0 || SelfTestScenario.Length > 0)
+                CoopRuntime.LogSource?.LogInfo($"[AutoJoin] args: host={WantHost} join={WantJoin} localHost={WantLocalHost} localJoin={WantLocalJoin} lanHost={WantLanHost} lanJoin={WantLanJoin} lanIp={LanIp} port={LocalPort} lag={LagMs} jitter={JitterMs} selftest='{SelfTestScenario}'");
             NetLagSim.Configure(LagMs, JitterMs, CapKBps, PacketCap, LossPercent);
         }
         catch (Exception ex)

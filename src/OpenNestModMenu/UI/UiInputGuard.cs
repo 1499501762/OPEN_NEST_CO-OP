@@ -38,8 +38,8 @@ public static class UiInputGuard
     private const int CursorOrder = 32767;
     /// <summary>
     /// 本模组画布层级 = 32766：**严格低于**游戏虚拟光标层。
-    /// 抄联机模组做法 —— `OpenNestCoop.UI.CoopUIManager.BuildCanvas` 与官方联机 `MultiplayerMenu`
-    /// 都把自己的画布固定成 32766，并且**从不修改**游戏光标画布的层级。
+    /// 与 `OpenNestCoop.UI.CoopUIManager.BuildCanvas` 一致：画布固定成 32766，
+    /// 并且**从不修改**游戏光标画布的层级。
     /// </summary>
     private const int OurOrder = CursorOrder - 1;
     private static Canvas _mineCanvas;
@@ -65,9 +65,8 @@ public static class UiInputGuard
     }
 
     /// <summary>
-    /// 摆平画布层级（菜单打开时）。**做法直接抄联机模组**（权威做法，不是猜的）：
-    /// `OpenNestCoop.UI.CoopUIManager.BuildCanvas()` → `sortingOrder = 32766`；
-    /// 官方联机 `MultiplayerMenu` → `sortingOrder = 32766`；两者都**从不碰游戏光标画布**。
+    /// 摆平画布层级（菜单打开时）。**与既有实现保持一致**（实测验证过，不是猜的）：
+    /// `OpenNestCoop.UI.CoopUIManager.BuildCanvas()` → `sortingOrder = 32766`，且**从不碰游戏光标画布**。
     ///
     /// 于是规则只有两条：
     /// ① 本模组画布 = <see cref="OurOrder"/>（32766，**严格低于**光标层 32767）。
@@ -308,10 +307,10 @@ public static class UiInputGuard
         catch { return true; }
     }
 
-    // ---------------- 交互锁（组件级；抄联机模组 OpenNestCoop.UI.CoopUIManager） ----------------
+    // ---------------- 交互锁（组件级；与本仓库 OpenNestCoop.UI.CoopUIManager 一致） ----------------
 
     /// <summary>
-    /// 菜单打开期间的"交互锁"。**做法抄联机模组**（`CoopUIManager.ApplyMenuState()`：`_blocker` + `LockPlayer` +
+    /// 菜单打开期间的"交互锁"。**与本仓库 `OpenNestCoop.UI.CoopUIManager` 一致**（`CoopUIManager.ApplyMenuState()`：`_blocker` + `LockPlayer` +
     /// `DisableInteractables`）——他们在双端实测过"菜单打开时点不到背景东西"，是这套问题的既有解：
     /// ① 全屏 blocker：**本来就有**——`ModMenuUI.EnsureBuilt` 里的 `UiKit.MakeBlocker`（全屏压暗层，
     ///    `raycastTarget=true`、`SetAsFirstSibling`），与联机模组的 `_blocker` 等价，不需要再加一个；

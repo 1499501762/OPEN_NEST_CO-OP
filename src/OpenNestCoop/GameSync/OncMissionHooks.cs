@@ -31,7 +31,12 @@ public static class OncMissionHooks
         _applied = true;
         _harmony = new HarmonyLib.Harmony("dev.open-nest.coop.missionhooks");
         // 拦截原生任务启动（StartOperation 是 MapCard.ActivateMission 内部入口；LoadMission 是直接加载入口）
-        TryPatch(typeof(MissionManager), "StartOperation", prefix: nameof(PreStartOperation));
+        // 12/7 interop: StartOperation 有 2 个重载 (OperationGraph, MissionGraph) 与 (+ MissionSaveData)；
+        // 无参类型 AccessTools.Method 会 Ambiguous match —— 两个重载都显式挂（PreStartOperation 用 __0/__1，兼容两者）。
+        TryPatch(typeof(MissionManager), "StartOperation", prefix: nameof(PreStartOperation),
+            parameters: new[] { typeof(SleepyNodes.OperationGraph), typeof(SleepyNodes.MissionGraph) });
+        TryPatch(typeof(MissionManager), "StartOperation", prefix: nameof(PreStartOperation),
+            parameters: new[] { typeof(SleepyNodes.OperationGraph), typeof(SleepyNodes.MissionGraph), typeof(MissionSaveData) });
         TryPatch(typeof(MissionManager), "LoadMission", prefix: nameof(PreLoadMission));
         // 原生任务图加载完成 → 转发协同事件（自定义任务可 WaitFor）
         TryPatch(typeof(SleepyNodes.MissionGraph), "OnMissionLoaded", postfix: nameof(PostMissionLoaded));
@@ -43,11 +48,11 @@ public static class OncMissionHooks
         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"OncMissionEventHooks apply: {ex.Message}"); }
     }
 
-    private static void TryPatch(Type target, string method, string prefix = null, string postfix = null)
+    private static void TryPatch(Type target, string method, string prefix = null, string postfix = null, Type[] parameters = null)
     {
         try
         {
-            var mi = AccessTools.Method(target, method);
+            var mi = parameters == null ? AccessTools.Method(target, method) : AccessTools.Method(target, method, parameters);
             if (mi == null)
             {
                 CoopRuntime.LogSource?.LogWarning($"OncMissionHooks: cannot find {target.Name}.{method}");

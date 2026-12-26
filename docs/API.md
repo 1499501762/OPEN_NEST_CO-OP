@@ -1,6 +1,9 @@
 # Open Nest Co-op Mod — 同步/扩展 API 文档
 
 > **更新记录**：
+> - 2026-12-26 移植 fork 第一档 V1 同步修复：新增动态通道 `counterbattery.clock`（`CounterBatteryClockSync`，Critical，主机权威原子计时快照，
+>   取代 `M3EnvSync` 的 3 个独立计时绑定）；`SnapshotRequest`(31) 只回地图相关快照（entity/maptoken/mapmarker）；
+>   `MissionSync` 任务标识改用 `@m:<MissionID>`；详见 `docs/ARCHITECTURE.md`。
 > - 2026-09-12（三）①新增**关键包保护表注册函数** `NetManager.RegisterCriticalType/RegisterCriticalTypes/IsCriticalRegistered`
 >   （合包满时不丢关键消息；动态 Critical/High 优先级模块自动登记）；②新增**配置文件**（`CoopConfig`，标准 INI + 热重载，
 >   见 `docs/CONFIG.md`）。
@@ -341,7 +344,7 @@ w.Put(rot.x); w.Put(rot.y); w.Put(rot.z); w.Put(rot.w);
 | 28 | `ReloadAdvance` | 任意端→全员 | 装填推进/回退事件（gunIndex+dir） |
 | 29 | `PowderEvent` | 任意端→全员 | 发射药事件（gunIndex+ev+chargeIndex） |
 | 30 | `StateSnapshot` | 主机→新成员 | 中途加入全量状态容器（方案 B） |
-| 31 | `SnapshotRequest` | 客机→主机 | 任务场景加载后请求补发快照 |
+| 31 | `SnapshotRequest` | 客机→主机 | 任务场景加载后请求补发地图相关快照（entity/maptoken/mapmarker，不重放装填状态） |
 | 32 | `Kick` | 主机→成员 | 踢出/封禁（reliable；2026-08-23 起带原因字符串，被拒端显示原因） |
 | 33 | `PlayerState` | 客户端→主机→其他 | 空中/蹲下/冲刺/俯仰（reliable，变化才发） |
 | 120 | `Batch` | 任意 | 外层容器：多个不可靠状态子包合并 |
@@ -351,7 +354,7 @@ w.Put(rot.x); w.Put(rot.y); w.Put(rot.z); w.Put(rot.w);
 | 值 | 模块 | 内容 |
 |---|---|---|
 | 100 | `CoffeeSync` | 咖啡机冲煮状态（参考实现示例） |
-| 102 | `MissionSync` | 任务状态 |
+| 102 | `MissionSync` | 任务状态（任务标识 `@m:<MissionID>` 精确匹配任务图；`@c:` 自定义任务 / legacy 场景名回退） |
 | 103 | `CounterBatterySync` | 反炮兵落点 seed |
 | 104 | `EntitySync` | 任务实体（炮兵/药包等） |
 | 105 | `ReconPhotoSync` | 侦察照片 seed |
@@ -375,6 +378,7 @@ w.Put(rot.x); w.Put(rot.y); w.Put(rot.z); w.Put(rot.w);
 | 142 | `ChargeInventorySync` | 装药库存 |
 | 143 | `ChargeButtonSync` | 按钮 Dispencer active 掩码 |
 | 动态 | `ShotSync` | 炮弹发射参数（shellId/起点/终点/飞行时长/路径长；channelKey=`shotparams`，主机权威——客机套用到本地同发炮弹，保证两端弹道/落点一致；详见 `docs/IMPACT_ASSESSMENT.md`）|
+| 动态 | `CounterBatteryClockSync` | 反炮兵计时器原子快照（总时长/剩余秒/运行/过期/永久停止；channelKey=`counterbattery.clock`，Critical，主机权威；客机端 Harmony 守卫屏蔽计时器本地改写）|
 | **100+** | 自定义 | 留给扩展方 `ISyncedModule` |
 
 > **V2（`--sync new`）**：独立消息段 **200-229**（`V2Event=200`/`V2Value=201`/`V2Button=202`/`V2HostData=203`/`V2Control=204`/`V2Player=205`…`V2GunLink=229`）。

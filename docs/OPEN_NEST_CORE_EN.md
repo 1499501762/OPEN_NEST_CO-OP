@@ -139,7 +139,7 @@ IL2CPP pitfall encapsulation: this game's managed `LoadFromFile`/`LoadFromMemory
 using OpenNestCore.Assets;
 
 // 1) Static entry: load or refcount+1 (same path → shared handle + FileStream)
-var h = AssetBundleIron.Load(@"G:\...\Models\player.bundle");
+var h = AssetBundleIron.Load(@"<GameDir>\Models\player.bundle");
 if (h == null) { /* load failed */ }
 
 // 2) Instance method: load a prefab (tries candidate names, falls back to the first GameObject)

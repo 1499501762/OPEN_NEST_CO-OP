@@ -9,6 +9,8 @@
 > 接线：`Core/CoopRuntime.Startup`（Init + 语言检测）、`Core/CoopBehaviour.Update`（热重载）。
 >
 > **更新记录**：
+> - 2026-12-26 版号 bump 至 `v0.2.1-Alpha-5`：本文件"自动生成的文件头"示例中的版本号同步为当前值（核对 `src/OpenNestCoop/Core/NetConfig.cs` 的 `Version` = `0.2.1-Alpha-5`，文件头由 `Core/Loc/LocFile.cs` 按 `NetConfig.Version` 生成）。
+> - 2026-11-27 版号 bump 至 `v0.2.1-Alpha-4`：本文件"自动生成的文件头"示例中的版本号同步为当前值（文件头由 `Core/Loc/LocFile.cs` 按 `NetConfig.Version` 生成）。
 > - 2026-09-12 建档：文件位置/格式/键清单/语言检测/热重载/加键加语言/错误键约定/未纳入范围/实测记录。
 
 ---
@@ -24,7 +26,7 @@
 与配置文件 `OpenNestCoop.cfg` **同目录**（路径直接取自 `CoopConfig.FilePath` 的目录）。
 
 ```ini
-## Open Nest Co-op v0.2.1-Alpha-3 language file / 语言键文件
+## Open Nest Co-op v0.2.1-Alpha-5 language file / 语言键文件
 ## 本文件是界面文案的**来源**：改这里即可改文案（约 2 秒热重载，不用重启）。
 ## 格式：[语言代码] 段 + `键 = 文本`；# 或 ; 开头是注释；{0} {1} 是运行期占位符。
 ## 新增语言：自己加一段（如 [ja]），缺键的项会自动回退到 [en] → 内置默认值。

@@ -2181,12 +2181,6 @@ public static class OncMissionBridge
             // ⚠️ 兜底：若 3-arg 后仍无执行线，PostMissionLoaded 会对 native 自定义图调 graph.Run() 建立。
             try
             {
-#if MELONLOADER
-                // MelonLoader Il2CppAssemblies 缺 MissionSaveData 类型（旧 interop）→ 直接 2-arg
-                // （PostMissionLoaded 对 native 自定义图调 graph.Run() 兜底建执行线）
-                mm.StartOperation(op, graph);
-                CoopLog.Info("onc.mission.native", () => $"OncMission native StartOperation('{id}') 2-arg (ML interop lacks MissionSaveData)");
-#else
                 var checkpoint = new MissionSaveData();
                 try
                 {
@@ -2197,7 +2191,6 @@ public static class OncMissionBridge
                 catch { }
                 mm.StartOperation(op, graph, checkpoint);
                 CoopLog.Info("onc.mission.native", () => $"OncMission native StartOperation('{id}') 3-arg + checkpoint (full task engine runtime)");
-#endif
             }
             catch (Exception sox)
             {
@@ -2986,12 +2979,6 @@ public static class OncMissionBridge
                     var mn = new SleepyNodes.MissionNode();
                     try { mn.Mission = graph; } catch { }
                     if (op.nodes != null) op.nodes.Add(mn);
-#if MELONLOADER
-                    // MelonLoader interop 缺 MissionSaveData → 2-arg（尽力加载场景）
-                    mm.StartOperation(op, graph);
-                    CoopLog.Info("onc.host.scene", () => $"OncMission scene: StartOperation 2-arg (ML interop lacks MissionSaveData)");
-                    return true;
-#else
                     // 非空 checkpoint：触发完整 StartMissionRuntime（任务引擎启动，像引擎 ForceEngineOn 触发完整启动）
                     var checkpoint = new MissionSaveData();
                     try
@@ -3004,7 +2991,6 @@ public static class OncMissionBridge
                     mm.StartOperation(op, graph, checkpoint);
                     CoopLog.Info("onc.host.scene", () => $"OncMission scene: StartOperation(3-arg + checkpoint) via native flow (full task engine runtime start)");
                     return true;
-#endif
                 }
                 catch (Exception ex)
                 {
@@ -3341,7 +3327,9 @@ public static class OncMissionBridge
                     if (kv.Value.SceneName == scene) { custom = kv.Value; break; }
             }
             if (custom == null) return false;
-            if (_current != null && _current.IsRunning && _current.Mission == custom) return true; // 防环：已在跑
+            // 防环：已在跑 → 拦截原生再次启动；正在启动（StartNative 自身调用 StartOperation）→ 放行，避免递归。
+            if (_current != null && _current.Mission == custom)
+                return _current.IsRunning;
             CoopLog.Info("onc.mission.override", () => $"OncMission overriding native '{nativeId}' -> '{custom.Id}'");
             Start(custom);
             return true;

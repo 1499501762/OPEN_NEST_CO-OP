@@ -12,7 +12,11 @@ packages/
 # ---------- 本地私有/参考 ----------
 ref/
 memories/
-.github/
+# .github：只纳管 AI 指令文件（instructions/*.md）；workflows 等其余内容仍本地忽略
+.github/*
+!.github/instructions/
+.github/instructions/*
+!.github/instructions/*.md
 
 # ---------- 程序集分析产物（tools/playerbundle 例外：保留为玩家化身模型范例；tools/NodeMetaDump 已强制跟踪） ----------
 tools/
@@ -53,6 +57,8 @@ model/
 # ---------- 本地环境配置（复制自 env.example.ps1，含本机绝对路径） ----------
 scripts/env.ps1
 scripts/interopdump/
+# 本机游戏路径覆盖（MSBuild Directory.Build.props 会条件导入，勿提交）
+Directory.Build.local.props
 # ---------- 打包产物（release/，勿提交） ----------
 release/
 

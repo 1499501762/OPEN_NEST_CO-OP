@@ -14,7 +14,8 @@
       只做"源码拷贝 + 改独立命名空间"复用（Vendor/ 目录，见 Vendor/README.md 与 docs/UI_KIT.md §二）。
       设计文档：docs/UI_KIT.md
     -->
-    <GameDir Condition="'$(GameDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
+    <!-- 游戏目录来自环境变量 GameDir（scripts/env.ps1）或 Directory.Build.local.props；本仓库不保存本机路径 -->
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
     <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
   </PropertyGroup>
 

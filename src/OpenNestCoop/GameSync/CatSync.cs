@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using OpenNestCoop.Net;
 using LiteNetLib.Utils;
@@ -38,10 +38,10 @@ public sealed class CatSync : ISyncedModule
     private float _timer;
     private int _sendLog;
     private int _recvLog;
-    // A2: CatController 实例缓存。猫基本是任务场景静态对象，缓存 + 3s 刷新 + 场景切换即时刷新，
+    // A2: PetController 实例缓存。猫基本是任务场景静态对象，缓存 + 3s 刷新 + 场景切换即时刷新，
     // 避免每 1/3s 多次 FindObjectsOfType 全场景扫描卡顿。缓存数组顺序 = FindObjectsOfType 顺序
     // （猫索引跨端一致依赖该顺序，刷新用同一 API 保证不变）。已销毁对象为 Unity fake null，调用方过滤。
-    private static CatController[] _catCache;
+    private static PetController[] _catCache;
     private static float _catCacheTimer;
     private static int _lastSceneIdx = int.MinValue;
 
@@ -50,11 +50,11 @@ public sealed class CatSync : ISyncedModule
 
     // 客机：本地猫 -> 最近主机 AI 状态（位置偏差检测）
     private sealed class HostState { public Vector3 Pos; public float Yaw; public int State; public Vector3 Dest; public bool HasDest; }
-    private readonly Dictionary<CatController, HostState> _hostStates = new();
+    private readonly Dictionary<PetController, HostState> _hostStates = new();
 
     /// <summary>A2: 取猫实例缓存。场景切换即时刷新；定时（3s）兜底捕捉动态生成/销毁；
     /// 未初始化首次扫描。缓存顺序 = FindObjectsOfType 顺序（跨端索引一致依赖）。</summary>
-    private static CatController[] GetCats()
+    private static PetController[] GetCats()
     {
         int sceneIdx = UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex;
         if (sceneIdx != _lastSceneIdx)
@@ -71,9 +71,9 @@ public sealed class CatSync : ISyncedModule
         return _catCache;
     }
 
-    private static CatController[] RefreshCats()
+    private static PetController[] RefreshCats()
     {
-        _catCache = UnityEngine.Object.FindObjectsOfType<CatController>();
+        _catCache = UnityEngine.Object.FindObjectsOfType<PetController>();
         return _catCache;
     }
 
@@ -111,7 +111,7 @@ public sealed class CatSync : ISyncedModule
             if (cats == null || cats.Length == 0)
             {
                 if ((++_sendLog % 30) == 1)
-                    CoopRuntime.LogSource?.LogInfo("[CatSync] CatController not found");
+                    CoopRuntime.LogSource?.LogInfo("[CatSync] PetController not found");
                 return;
             }
             int n = Math.Min(cats.Length, MaxCats);
@@ -201,11 +201,11 @@ public sealed class CatSync : ISyncedModule
     private void ClientCheckHardSync(NetManager net)
     {
         if (_hostStates.Count == 0) return;
-        List<CatController> gone = null;
+        List<PetController> gone = null;
         foreach (var kv in _hostStates)
         {
             var c = kv.Key;
-            if (c == null) { (gone ??= new List<CatController>()).Add(kv.Key); continue; }
+            if (c == null) { (gone ??= new List<PetController>()).Add(kv.Key); continue; }
             var hs = kv.Value;
             // 本端正在拾取该猫：位置由本地控制，不硬同步
             if (IsCatHeld(c)) continue;
@@ -262,7 +262,7 @@ public sealed class CatSync : ISyncedModule
             var cats = GetCats();
             if (cats == null || cats.Length == 0) return;
             // 只收集被本端玩家拾取的猫（可变数量）
-            var held = new List<(int idx, CatController c)>();
+            var held = new List<(int idx, PetController c)>();
             for (int i = 0; i < cats.Length && i < MaxCats; i++)
             {
                 var c = cats[i];
@@ -372,7 +372,7 @@ public sealed class CatSync : ISyncedModule
     ///    客机 Play 主机同一状态 → 动作一致（不只位置一致）。
     /// 3) SetDestination(dest) 让本地 NavMesh 走向主机选定的同一目标 → 两端路径一致、位置自然接近。
     /// 位置硬同步（Teleport）只在意外偏差 &gt;1m 时兜底。</summary>
-    private static void ApplyHostAI(CatController c, byte state, Vector3 dest, float actTimer, float actDur,
+    private static void ApplyHostAI(PetController c, byte state, Vector3 dest, float actTimer, float actDur,
                                     bool isLoop, float afterLoop, string loopEnd, int animHash, float animTime)
     {
         if (c == null) return;
@@ -437,7 +437,7 @@ public sealed class CatSync : ISyncedModule
 
     /// <summary>应用 held 猫位置列表（客机持有表现）。主机：应用到本地 + 转发其他客机；
     /// 其他客机：更新 _hostStates（位置由客机持有者控制）。格式：count + 0xFF + [idx][state][dest3][pos3][yaw]*。</summary>
-    private void HostApplyHeldFrom(ulong from, int n, NetDataReader r, CatController[] cats, byte[] originalData)
+    private void HostApplyHeldFrom(ulong from, int n, NetDataReader r, PetController[] cats, byte[] originalData)
     {
         try
         {
@@ -488,7 +488,7 @@ public sealed class CatSync : ISyncedModule
     // ---------------- 交互事件（MsgType=133）：谁操作谁发 ----------------
 
     /// <summary>本地玩家-猫交互（Harmony patch 调用）→ 广播。ev: 1=拾起 2=放下 3=驱赶 4=抚摸 5=打断。</summary>
-    public static void OnLocalCatEvent(CatController cat, byte ev)
+    public static void OnLocalCatEvent(PetController cat, byte ev)
     {
         if (IsApplyingCat) return; // 应用远端事件时不重复上报（防环）
         // 配置开关（docs/CONFIG.md `[Sync] CatSync`）：关 → 不上报猫交互事件
@@ -552,7 +552,7 @@ public sealed class CatSync : ISyncedModule
     }
 
     /// <summary>对端执行交互事件（防环：执行期间 IsApplyingCat=true）。</summary>
-    private static void ApplyCatEvent(CatController c, byte ev, Vector3 pos, float yaw)
+    private static void ApplyCatEvent(PetController c, byte ev, Vector3 pos, float yaw)
     {
         IsApplyingCat = true;
         try
@@ -589,7 +589,7 @@ public sealed class CatSync : ISyncedModule
 
     // ---------------- 工具 ----------------
 
-    private static int IndexOf(CatController target)
+    private static int IndexOf(PetController target)
     {
         try
         {
@@ -603,7 +603,7 @@ public sealed class CatSync : ISyncedModule
     }
 
     /// <summary>猫是否正被本端玩家拾取/拖动（交互时位置由本地控制）。</summary>
-    private static bool IsCatHeld(CatController c)
+    private static bool IsCatHeld(PetController c)
     {
         try
         {

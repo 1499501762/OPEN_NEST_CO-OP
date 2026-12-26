@@ -42,6 +42,7 @@ public sealed class MissionEventSync : ISyncedModule
             var net = CoopRuntime.Net;
             if (net == null) return;
             if (net.State != SessionState.Hosting && net.State != SessionState.Joined) return;
+            if (!net.IsHost) return; // guest navigation/outcomes never control the shared mission
             var w = NetProtocol.Begin((MsgType)130);
             w.Put(ev);
             w.Put(flag ? (byte)1 : (byte)0);
@@ -69,6 +70,7 @@ public sealed class MissionEventSync : ISyncedModule
     {
         var net = CoopRuntime.Net;
         if (net == null) return;
+        if (!SessionAuthority.AcceptHostState(net.IsHost, from == net.HostSteamId)) return;
         try
         {
             var r = new NetDataReader(data);

@@ -9,6 +9,8 @@
 > `GameSync/ButtonClickSync.cs`）；实体路径来自 F10 交互工具实测（2026-09-12 用户提供）。
 >
 > **更新记录**：
+> - 2026-12-26 版号 bump 至 `v0.2.1-Alpha-5`：本文件"自动生成的文件头"示例中的版本号同步为当前值（核对 `src/OpenNestCoop/Core/NetConfig.cs` 的 `Version` = `0.2.1-Alpha-5`，文件头由 `Core/Config/CoopConfig.cs` 按 `NetConfig.Version` 生成）。
+> - 2026-11-27 版号 bump 至 `v0.2.1-Alpha-4`：本文件"自动生成的文件头"示例中的版本号同步为当前值（文件头由 `Core/Config/CoopConfig.cs` 按 `NetConfig.Version` 生成）。
 > - 2026-09-12（二）新增局域网联机相关项：`[Identity] FakeId`（首次自动生成并**写回本文件**）、`[Identity] Name`、
 >   `[LAN] Port`、`[LAN] LastHost`；详见 `docs/LAN.md`。
 > - 2026-09-12 建档：选型（标准 INI vs BepInEx `ConfigFile` vs MelonPreferences）、路径/格式、3 个设置项、热重载、扩展步骤、双端一致性。
@@ -41,7 +43,7 @@
 ## 二、文件格式（首次运行自动生成）
 
 ```ini
-## Open Nest Co-op v0.2.1-Alpha-3 配置文件
+## Open Nest Co-op v0.2.1-Alpha-5 配置文件
 ## 本文件由模组自动生成：新增设置项会自动补进来；改动**无需重启**（约 2 秒内热重载）。
 ## 布尔写法：true / false（也接受 1/0、on/off、yes/no）。
 ## ⚠️ 这些开关是本端行为开关，不参与握手协商——同一局两端请保持一致，否则该功能会表现为不同步。

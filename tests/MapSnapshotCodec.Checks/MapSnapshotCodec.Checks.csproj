@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/OpenNestCoop/GameSync/MapSnapshotCodec.cs" Link="MapSnapshotCodec.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/MissionIdentity.cs" Link="MissionIdentity.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/CardReplicationState.cs" Link="CardReplicationState.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/SessionAuthority.cs" Link="SessionAuthority.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/ManagedStateCodec.cs" Link="ManagedStateCodec.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/SharedDocumentStore.cs" Link="SharedDocumentStore.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/ReliableDocumentSync.cs" Link="ReliableDocumentSync.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/GunKeyOrder.cs" Link="GunKeyOrder.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/MagazineActionQueue.cs" Link="MagazineActionQueue.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/MapPanelCommand.cs" Link="MapPanelCommand.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/WorldControlIntent.cs" Link="WorldControlIntent.cs" />
+    <Compile Include="../../src/OpenNestCoop/GameSync/ScoutSyncModels.cs" Link="ScoutSyncModels.cs" />
+    <Compile Include="../../src/OpenNestCoop/Net/LocalTransport.cs" Link="LocalTransport.cs" />
+    <Compile Include="../../src/OpenNestCoop/Net/ITransport.cs" Link="ITransport.cs" />
+    <Compile Include="../../src/OpenNestCoop/Net/NetworkGovernor.cs" Link="NetworkGovernor.cs" />
+    <Compile Include="../../src/OpenNestCoop/Net/NetLagSim.cs" Link="NetLagSim.cs" />
+  </ItemGroup>
+</Project>

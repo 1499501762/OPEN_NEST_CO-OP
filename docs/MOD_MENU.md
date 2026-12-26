@@ -20,6 +20,7 @@
 > **本机 BepInEx 端实测**：`<GameDir(BepInEx)>\...\BepInEx\{plugins,patchers,interop,config}` + `MLLoader\`，`<GameDir(MelonLoader)>\...\{Mods,UserLibs,MelonLoader}`。
 >
 > **更新记录**：
+> - 2026-11-06 **删除本机绝对路径与其他模组名**：文档内本机 Steam 库路径 / 本机开发目录改为 `<GameDir(BepInEx)>` / `<GameDir(MelonLoader)>` / `<bridge repo>` / `<ModMenu 公开仓目录>` 占位符；实测截图中的其他模组名改为 `SomeMod` 系列占位；**不再出现任何其他模组的名称 / 类型名**（层级等做法只写取值本身）。同步修改：csproj 的 `GameDir` 不再有本机默认值（缺失时由 `Directory.Build.targets` 报 ONC001/ONC002），详见 `docs/DEVELOPMENT.md`「环境变量」。
 > - 2026-09-13（二十八）**依赖顺序我得到真数据了 + 修三处本地化残留**（用户：“依赖需要加载顺序吗？有跟随加载顺序吗？/ 有语言键缺失残留”）：
 >   ① **“依赖前移”以前是空跑**：MLL 侧一直读 `MelonAdditionalDependencies`，而 **BepInEx 侧的依赖从来没读**
 >      ⇒ 所有 BepInEx 插件的 `DependsOn` 都是空 ⇒ 调度器里的依赖前移形同虚设（实机 `fixups=0`）。
@@ -60,7 +61,7 @@
 >      改为 **`Info(标签, 值)`**（UIKit 新增的 `UiRowKind.Info`）：标签列固定宽 76、值列左对齐 ——
 >      多行下来两列对齐，长路径不再把标签挤走。
 >   ② 观感随 UIKit 主题一起变扁平（冷灰钢底 + 1px 描边/发丝线 + 琥珀细规；行不再画卡片底）。
->   - 实测截图 `shots/flat3.png`（详情页：`状态|已加载 · 未接管` / `文件|G:\…` / `配置|（未找到）`）。
+>   - 实测截图 `shots/flat3.png`（详情页：`状态|已加载 · 未接管` / `文件|<GameDir>\…` / `配置|（未找到）`）。
 > - 2026-09-13（二十五）**观感跟进**：左栏副文本按状态着色（`MetaColor` 富文本）；配合 UIKit 侧观感精修（分隔线修复 + 配色层次 + 暗金选中态，见 `docs/UI_KIT.md` 更新记录四十三）。
 > - 2026-09-13（二十四）**左栏列表排版：名称截断 + 版本右对齐**（用户：“左侧列表没有最大字符数量限制，版本号没有强制在列表右侧右对齐显示”）：
 >   ① 用新契约 `SelectableList(key, height, items, hints, …)` 把**版本/状态**（`ModMenuDisplay.MetaText`）交给行的右对齐副文本区
@@ -176,13 +177,13 @@
 >   - ③ **右栏两列对齐**：标签原来用 `TextAlignmentOptions.Left`（垂直居中）、值用 `TopLeft` → 同一行看起来错位；改为两边都 `TopLeft`。
 >   - ④ **指针改自绘层**（`UI/UiCursorOverlay.cs`）：压在游戏光标之上这条路实测压不住（BepInEx 端仍复现“指针在菜单下层”），
 >     改为菜单打开时在**我们画布最上层**自绘一个跟随鼠标的指针（精灵优先抄游戏光标，拿不到时纯色兜底）。实测日志 `sibling=2/2`（最上层）+ `late tick (menuOpen=True)`。
-> - 2026-09-12（十二）**层级改为“抄联机模组”的定稿 + 点击穿透再补一层“组件级交互锁”**（用户实测反馈：先“层级对了”，然后“鼠标有穿透”）：
->   - ① **层级定稿（不再自绘兜底为常态）**：`UiInputGuard.DockLayers` 改为联机模组/官方联机的权威做法 ——
+> - 2026-09-12（十二）**层级改为与 `CoopUIManager` 一致的定稿 + 点击穿透再补一层“组件级交互锁”**（用户实测反馈：先“层级对了”，然后“鼠标有穿透”）：
+>   - ① **层级定稿（不再自绘兜底为常态）**：`UiInputGuard.DockLayers` 改为与既有联机菜单一致的定稿做法 ——
 >     本模组画布 = **32766**（严格低于游戏光标层 32767）、**从不修改光标画布**（游戏每帧自己写回 32767 / 隐藏时 -32768），
 >     只把其它 `sortingOrder ≥ 32766` 的**非光标**画布降到我们之下（保持彼此相对顺序），关菜单还原。
 >     `NeedsOwnPointer()` 只在“既没有活跃光标画布、硬件光标又隐藏”时才自绘指针（否则必定双指针）。
->     依据：`OpenNestCoop.UI.CoopUIManager.BuildCanvas()` 与官方联机 `MultiplayerMenu` 都用 32766 且不碰光标画布。
->   - ② **点击穿透第 ⑤ 层 = 组件级交互锁**（`UiInputGuard.LockInteractions`，抄联机模组 `CoopUIManager.ApplyMenuState()`）：
+>     依据：`OpenNestCoop.UI.CoopUIManager.BuildCanvas()` 同样用 32766 且不碰光标画布。
+>   - ② **点击穿透第 ⑤ 层 = 组件级交互锁**（`UiInputGuard.LockInteractions`，与 `CoopUIManager.ApplyMenuState()` 一致）：
 >     菜单打开时 **禁用场景里所有交互组件**（基类链含 `Interactable` 的派生类 + 类型名 `LookAtTarget`，实测 **27** 个）、
 >     调 `FirstPersonController.SetFrozen(true)`；关菜单**原样恢复**（全屏透明 blocker 本来就有 = `UiKit.MakeBlocker` 压暗层，与联机模组 `_blocker` 等价，未重复添加）。
 >     为什么前四层不够：压制 raycaster 只拦 UGUI EventSystem 那条路；拦 `OnClickDown` 只拦“点了这个方法”那条路
@@ -311,7 +312,7 @@
 >   避免“迁移后的界面少一行”这类漂移；映射只把**能安全写回**的行做成可交互控件（bool / 有范围的数值 / 枚举），
 >   其余只读展示（与自带界面 v1 口径一致，文本编辑的中文 IME 坑见 §1.1）。
 >   工程侧：csproj 对 `OpenNestUIKit.API` 加 `Private="false"` 引用（只编译期用，**不**随本模组部署）。
-> - 2026-09-12（十八）**修复“原生 MelonLoader 端读不到模组配置” + 匹配结果落盘**（用户实测反馈：`D:\...\UserData` 路径下的配置没被读取）：
+> - 2026-09-12（十八）**修复“原生 MelonLoader 端读不到模组配置” + 匹配结果落盘**（用户实测反馈：`<GameDir(MelonLoader)>\...\UserData` 路径下的配置没被读取）：
 >   - **真因不是路径、而是文件名**：`ModMenuPaths.MelonUserDataDir` 在原生 MLL 端 = `<Game>\UserData` ✓ 正确；
 >     但 D 端 Coop 的程序集叫 `OpenNestCoop.MelonMod`，而它的配置叫 `UserData\OpenNestCoop.cfg`
 >     → 旧代码只找 `<id>.cfg` / `<显示名>.cfg`，**永远找不到**。
@@ -579,13 +580,13 @@ MelonLoader 模组 + 原生 ML → Host=MelonLoader,     ViaBridge=false
 |---|---|---|
 | **别名策略** | 桥把 `BepInEx\interop\*.dll` 里每个游戏类型**克隆一份到 `Il2Cpp*` 前缀命名空间**（`MelonLoader/Hosting/Il2CppInteropAliasInjector.cs`：`Il2Cpp.LookAtTarget`、`Il2CppTMPro.TMP_Text` …）。MLL 模组因此**原样（verbatim）加载、从不被重写**。 | MLL 模组引用的 `Il2CppXxx` 类型 = **宿主 interop 实现**；ModMenu 做类型/成员反射时**不必区分两套 interop** |
 | **写入时机** | `BepInEx.MelonLoader.Loader.Patcher`（`[PatcherPluginInfo("MelonLoader.InteropAliases", …, "2.3.8")]`）在**构造函数**里写入（早于 BepInEx 的 Cecil 读入/锁定，见其类注释的时序图）→ **同一次启动即生效**；插件阶段再写会 access denied。 | ModMenu **只读**报告别名状态，**绝不尝试改写** interop |
-| **别名状态标记** | interop 目录下 `.melonloader-aliased`（含 fingerprint）+ `assembly-hash.txt`。**本机实测**：`G:\...\BepInEx\interop` 157 个 dll，标记**存在**（8921B）。 | 调试面板显示：interop 路径 / dll 数 / 别名是否就位 / 指纹是否与当前 interop 匹配 |
+| **别名状态标记** | interop 目录下 `.melonloader-aliased`（含 fingerprint）+ `assembly-hash.txt`。**本机实测**：`<GameDir(BepInEx)>\...\BepInEx\interop` 157 个 dll，标记**存在**（8921B）。 | 调试面板显示：interop 路径 / dll 数 / 别名是否就位 / 指纹是否与当前 interop 匹配 |
 | **程序集解析重定向** | `Plugin.Load()` 里 `AppDomain.CurrentDomain.AssemblyResolve += …`：`args.Name.Contains("MelonLoader")` → 返回 `typeof(BepInExHost).Assembly`（= 桥目录里那份被改造的 `MelonLoader.dll`）。 | ModMenu 内**程序集名/类型名不得包含 "MelonLoader"**；查 MLL 类型以 `MelonBase`/`MelonMod` 为准 |
 | **加载时机** | `BepInExHost.Initialize(MLLoader)` 在插件 `Load()`；但 `BepInExHost.Start()`（**真正加载 Mods**）延迟到 `GameLoopDriver.Update` **首帧**（否则等不到 `MelonMod.RegisteredMelons`）。 | MLL 清单采集**必须等首帧后**（否则空）；用延迟/轮询，不全信启动时刻快照 |
 | **配置** | `BepInEx\config\io.bepis.melonloader.loader.cfg`（README：首次启动自动生成）。**本机实测该文件不存在**（`config\` 只有 `BepInEx.cfg`）。 | 桥配置读不到就**显示"默认"**，不报错；桥版本以插件元数据为来源 |
 | **兼容自检（已有）** | `MelonLoader/Hosting/ModCompatScanner.cs` 在加载前用 dnlib 扫 `Mods/**/*.dll`，命中 `MelonUtils.NativeHookAttach/Detach`、`Imports.Hook/Unhook`（桥下为 no-op）就打警告 + 汇总 `[CompatScan] Scanned N mod assembly(ies); M call unsupported…`。 | ModMenu **不重复实现**：读取/展示其结论（或复用同一检查表），避免双重扫描开销 |
 
-> **哈希证据（interop 来源）**：`G:\BepInEx\core\Il2CppInterop.Runtime.dll` 与 `G:\BepInEx\plugins\BepInEx.MelonLoader.Loader\Il2CppInterop.Runtime.dll` **完全相同**（SHA256 前 16 位 `65AB051A681C2C1E`，284672B）；而 D 端原生 `MelonLoader\net6\Il2CppInterop.Runtime.dll` 不同（`3878CE0B…`, 284672B）→ **桥下 MLL 模组最终用宿主（BepInEx）的 interop**。
+> **哈希证据（interop 来源）**：`<GameDir(BepInEx)>\BepInEx\core\Il2CppInterop.Runtime.dll` 与 `<GameDir(BepInEx)>\BepInEx\plugins\BepInEx.MelonLoader.Loader\Il2CppInterop.Runtime.dll` **完全相同**（SHA256 前 16 位 `65AB051A681C2C1E`，284672B）；而 MelonLoader 端原生 `MelonLoader\net6\Il2CppInterop.Runtime.dll` 不同（`3878CE0B…`, 284672B）→ **桥下 MLL 模组最终用宿主（BepInEx）的 interop**。
 
 **目录真值（本机实测，2026-09-12）**：
 
@@ -723,7 +724,7 @@ Canvas "OpenNestModMenu"（ScreenSpaceOverlay, sortingOrder=运行时抬升, Don
 | ② 压制外部 UGUI 射线 | `UiInputGuard.SuppressRaycasters`：菜单打开时把所有非本模组画布的 `GraphicRaycaster.enabled=false`（实测 **57~59** 个），关菜单原样恢复；每 1.5s 重申（场景切换会新建画布） | blocker 只能拦 `sortingOrder` 比我们低的画布（实测联机面板 32766）；挡不住高于我们的画布，而 raycaster 压制与顺序无关 |
 | ③ 世界交互点击拦截 | Harmony prefix 挂 `LookAtTarget.OnClickDown`（菜单打开时返回 false），失败 5s 节流重试，命中记 `game click blocked #n` | 交互按钮/拉杆的点击效果（拉杆动画 + onClickDown UnityEvent）都在它内部；结论来自 OpenNestCoop `ButtonClickSync` |
 | ④ **设备层输入吞掉** | Harmony prefix 挂 `ButtonControl.get_wasPressedThisFrame` / `get_wasReleasedThisFrame` → 菜单打开时一律返回 false | 前三条只拦“事件系统/特定入口”。⚠️ **保留但未证实对游戏原生代码有效**（patch 的是 interop 代理 getter，游戏原生调用不一定经它）；模组自己的 UI 因此改读 `isPressed` + 自算边沿 |
-| ⑤ **组件级交互锁**（关键） | `UiInputGuard.LockInteractions`：菜单打开时禁用场景里所有交互组件（基类链含 `Interactable` 的派生类 + 类型名 `LookAtTarget`，实测 **27** 个）+ `FirstPersonController.SetFrozen(true)`；关菜单**原样恢复**。（全屏透明 blocker 本来就有：`UiKit.MakeBlocker` 的压暗层，与联机模组 `_blocker` 等价） | **唯一与“调用路径”无关的一层**：世界交互由游戏自己从光标位置轮询/射线，与我们的画布层级、EventSystem 都无关；实测第 ③ 层从未被调用（路径在组件内部），真正生效的是本层。**做法抄联机模组 `OpenNestCoop.UI.CoopUIManager.ApplyMenuState()`**（`_blocker` + `LockPlayer` + `DisableInteractables`） |
+| ⑤ **组件级交互锁**（关键） | `UiInputGuard.LockInteractions`：菜单打开时禁用场景里所有交互组件（基类链含 `Interactable` 的派生类 + 类型名 `LookAtTarget`，实测 **27** 个）+ `FirstPersonController.SetFrozen(true)`；关菜单**原样恢复**。（全屏透明 blocker 本来就有：`UiKit.MakeBlocker` 的压暗层，与 `CoopUIManager._blocker` 等价） | **唯一与“调用路径”无关的一层**：世界交互由游戏自己从光标位置轮询/射线，与我们的画布层级、EventSystem 都无关；实测第 ③ 层从未被调用（路径在组件内部），真正生效的是本层。**做法与本仓库 `OpenNestCoop.UI.CoopUIManager.ApplyMenuState()` 一致**（`_blocker` + `LockPlayer` + `DisableInteractables`） |
 
 - 组件识别走**类型名 + 基类链**（不依赖能否把游戏类型解析成 `Type`）：实测 D 端（原生 MLL）`FindType("LookAtTarget")` 曾返回 null
   → 第 ③ 层整层静默失效；`LoaderReflect.FindType` 现已加**按简单名兜底扫描**（+ 缓存 + 未命中诊断 `type NOT found: '…' | assemblies=N [...]`）。
@@ -743,7 +744,7 @@ Canvas "OpenNestModMenu"（ScreenSpaceOverlay, sortingOrder=运行时抬升, Don
 - **层级（定稿，2026-09-12 十二）**：本模组画布固定 **32766**（严格低于游戏光标层 32767），
   其它 `sortingOrder ≥ 32766` 的**非光标**画布降到我们之下（保持彼此相对顺序），关菜单还原；
   **从不修改光标画布**（游戏自己在 `Update` 里写回 32767 / 隐藏时 -32768）；`TickLayerOrder` 在 `Update` 与 **`LateUpdate`** 各重申一次。
-  依据 = 联机模组与官方联机的既有做法（都 32766、都不碰光标画布）。
+  依据 = `CoopUIManager` 的既有做法（32766、不碰光标画布）。
 - **指针**：默认**不画**自己的指针 —— 游戏虚拟光标（32767）或系统硬件光标必定在我们之上；
   只有“既没有活跃光标画布、硬件光标又隐藏”时才由 `UI/UiCursorOverlay.cs` 自绘（`sibling=2/2`，精灵优先抄游戏光标，拿不到用纯色兜底）。
 - 内容多时用**翻页**（行控件池 + 页码），不用 `ScrollRect`：IL2CPP 下手建 `ScrollRect`（viewport/Mask/ContentSizeFitter/VerticalLayoutGroup）易踩坑，

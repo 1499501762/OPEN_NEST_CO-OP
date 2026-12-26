@@ -12,7 +12,7 @@
 param(
     [string]$GameDirG,
     [string]$GameDirD,
-    [string]$Version = "0.2.1-Alpha-3",
+    [string]$Version = "0.2.1-Alpha-5",
     # 全新加载器源（Standalone 用，不用本地 G/D 环境；MLL 与 BepInEx 完全分开打包）
     # ⚠️ BepInEx 必须用 6.0.0-be.785（Bleeding Edge build 785，builds.bepinex.dev/projects/bepinex_be/785）
     [string]$BepInEx6Zip = "",
@@ -28,11 +28,14 @@ $OutDir = Join-Path $Root "release"
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
 # 本机路径/加载器 zip/版本默认从 env.ps1 读（$GameDir / $ClientGame / $BepInEx6Zip / $MLLZip）；
-# 显式传参优先，未传时用 env 常量（点源后 env.ps1 的赋值覆盖同名 param 默认 ""），env 也没有才回退硬编码默认。
+# 显式传参优先，未传时用 env 常量（点源后 env.ps1 的赋值覆盖同名 param 默认 ""）。
+# 仓库内不保存本机绝对路径：env.ps1 缺失且未传参时直接报错，不做硬编码回退。
 $envFile = Join-Path $PSScriptRoot "env.ps1"
 if (Test-Path $envFile) { . $envFile }
-if (-not $GameDirG) { $GameDirG = if ($GameDir) { $GameDir } else { "C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator" } }
-if (-not $GameDirD) { $GameDirD = if ($ClientGame) { $ClientGame } else { "C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator" } }
+if (-not $GameDirG) { $GameDirG = $GameDir }
+if (-not $GameDirD) { $GameDirD = $ClientGame }
+if (-not $GameDirG) { throw "未设置 BepInEx 端游戏目录：请复制 scripts\env.example.ps1 为 scripts\env.ps1 填写 `$GameDir，或用 -GameDirG 传参。" }
+if (-not $GameDirD) { throw "未设置 MelonLoader 端游戏目录：请复制 scripts\env.example.ps1 为 scripts\env.ps1 填写 `$ClientGame，或用 -GameDirD 传参。" }
 if (-not $BepInEx6Zip) { $BepInEx6Zip = "$env:USERPROFILE\Downloads\BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785.zip" }
 if (-not $MLLZip) { $MLLZip = "$env:USERPROFILE\Downloads\MelonLoader.x64.0.7.3.zip" }
 

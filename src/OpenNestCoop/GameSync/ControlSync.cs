@@ -410,7 +410,7 @@ public static class ControlSync
         // 拉环（Trigger/Starter Chain）：拉动时链的位置有视觉表现，需对端高频一致（30Hz）
         if (IsChain(path)) b.HighFreq = true;
         // 仰角物理拉杆（Elevation Lever Left/Right）：30Hz 高频——快速拖动时 0.2s 低频
-        // 会丢中间值 → 两端 Lever 物理位置不同步（官方联机 TurretLeverBridge 同 0.033s）。
+        // 会丢中间值 → 两端 Lever 物理位置不同步（30Hz 高频 = 0.033s 一次）。
         if (path.IndexOf("Elevation Lever", StringComparison.OrdinalIgnoreCase) >= 0)
             b.HighFreq = true;
         // 仰角"Desired"从动值（联动 follower 输出）：client 本地未驱动时读 0，双向同步会上行 0 覆盖 host
@@ -510,6 +510,26 @@ public static class ControlSync
                     // 从 _registeredPaths 移除 → 每次 Rescan 重复注册 + binding 反复删建 → 同步不稳定（方向角失效根因）
                     current.Add(rotId);
                     current.Add(rotVelId);
+                    if (t.guns != null)
+                    {
+                        foreach (var gun in t.guns)
+                        {
+                            if (gun == null) continue;
+                            var capturedGun = gun;
+                            string elevationId = "__gun/" + gun.name + "/elevation";
+                            current.Add(elevationId);
+                            if (ValueSync.Has(elevationId)) continue;
+                            ValueSync.AddFloat(elevationId,
+                                () => capturedGun.DesiredElevationAngle,
+                                value =>
+                                {
+                                    if (float.IsFinite(value) && value >= -10f && value <= 90f)
+                                        capturedGun.SetDesiredElevation(value);
+                                }, 0.01f, false);
+                            _registeredPaths.Add(elevationId);
+                            CoopRuntime.LogSource?.LogInfo($"[ControlSync] direct gun elevation registered '{elevationId}'");
+                        }
+                    }
                     if (ValueSync.Has(rotId) && ValueSync.Has(rotVelId)) continue;
                     // TurretController 无 OnEnable override → 必然靠 Rescan 保底，运行期保底如实记 MISS
                     if (detectMiss && !_onEnablePaths.Contains(rotId)) LogOnEnableMiss("Turret", rotId);

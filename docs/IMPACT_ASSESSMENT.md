@@ -11,6 +11,8 @@
 > **关联文档**：`docs/ARCHITECTURE.md`、`docs/DECOUPLING.md`、`docs/INTERACTABLES.md`。
 >
 > **更新记录**：
+> - 2026-12-26 移植 fork 第一档修复：`ShotSync` 拒绝非有限 / 非正时长或距离的弹道；应用主机弹道时保留原生 `startedAt` 起飞时钟（不再用 `Time.time` 重置）；见 `docs/ARCHITECTURE.md`。
+> - 2026-11-06 参考实现去第三方痕迹：不再记录本机反编译目录与其他模组的类型名，只保留技术做法（见第四节末）。
 > - 2026-09-12 照片“拍摄角度/方向不同步”根因定位并修复（见第四节末）：照片角度由游戏 `RandomUIRotation.Awake`
 >   在 `Tactical Map/Canvas/MapRoot/---ImpactMarkerManager/ImpactLocation_HCHE(Clone)/Parent` 上**本地随机 roll**
 >   （双端实测 `min=5 max=85 axis=Z`，HOST 43.9° / CLIENT 77.9°）；`MapReconClearHandle.RegisterChild`
@@ -269,8 +271,8 @@ ImpactLocation.EvaluateAndReport n=1,2
 - 相关游戏资产线索（`tools/find_prefab.py` / `list_go.py` / `dump_prefab.py`）：`SaftySwitch delete recon photos`
   （删除侦察照片的保险开关）、`resources.assets` 的 `Photo Overlay`、`sharedassets0.assets` 的
   `FMOD new photo SFX tm_map_reveal`（"new photo" 音效）。
-- 参考实现：官方联机的反编译参考 `ImpactPhotoBearingBridge.cs`（patch `RandomUIRotation.Awake`
-  + 按着弹格匹配主机四元数 + 12×0.1s 反复写 `localRotation`）与 `ReconArtifactBridge.cs`（传 PNG 纹理块）。
+- 可行做法（反编译对照得出）：patch `RandomUIRotation.Awake` + 按着弹格匹配主机四元数
+  + 12×0.1s 反复写 `localRotation`；照片纹理按 PNG 纹理块传。
 
 **修法（`ImpactSync`，MsgType=13）**：角度不再各自随机，改为**由已同步的着弹点 (x,y) 算出的确定性值**
 （`DeterministicTilt`：float 位 → FNV 混合 → 映射到组件的 `[minAngle,maxAngle]`；主机用本地坐标、客机用广播坐标，

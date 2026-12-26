@@ -1,0 +1,19 @@
+<Project>
+
+  <!--
+    需要游戏 interop 的工程在自己的 csproj 里声明：
+      <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>          （引用 $(GameDir)\BepInEx\...）
+      <OpenNestRequiresClientGame>true</OpenNestRequiresClientGame>    （引用 $(ClientGame)\MelonLoader\...）
+    路径缺失时在这里直接报错，避免落到“找不到某某 dll”的误导性错误上。
+  -->
+  <Target Name="OpenNestValidateGamePaths" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(OpenNestRequiresGameDir)' == 'true'">
+    <Error Condition="'$(GameDir)' == ''"
+           Code="ONC001"
+           Text="未设置游戏目录 GameDir：项目 $(MSBuildProjectName) 需要引用游戏 interop 程序集。请填写 scripts\env.ps1 并点源（. .\scripts\env.ps1），或设置环境变量 GameDir，或创建仓库根的 Directory.Build.local.props（见 Directory.Build.props 注释）。" />
+    <Error Condition="'$(OpenNestRequiresClientGame)' == 'true' and '$(ClientGame)' == ''"
+           Code="ONC002"
+           Text="未设置 ClientGame（MelonLoader 宿主游戏目录）：项目 $(MSBuildProjectName) 需要 $(ClientGame)\MelonLoader 的 interop 程序集。请填写 scripts\env.ps1 并点源，或设置环境变量 ClientGame，或创建仓库根的 Directory.Build.local.props。" />
+  </Target>
+
+</Project>

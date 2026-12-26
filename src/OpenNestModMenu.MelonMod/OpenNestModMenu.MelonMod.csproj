@@ -16,9 +16,9 @@
     -->
     <DefineConstants>$(DefineConstants);MELONLOADER</DefineConstants>
     <!-- 0Harmony 引用路径（编译期解析用；运行时由宿主提供） -->
-    <GameDir Condition="'$(GameDir)'==''">C:\steam\steamapps\common\Iron Nest Heavy Turret Simulator</GameDir>
-    <!-- MelonLoader 宿主游戏（本地双开客户端）；优先取 env.ps1 导出的 $env:ClientGame -->
-    <ClientGame Condition="'$(ClientGame)'==''">C:\Iron Nest Heavy Turret Simulator</ClientGame>
+    <!-- 游戏目录来自环境变量 GameDir / ClientGame（scripts/env.ps1）或 Directory.Build.local.props；本仓库不保存本机路径 -->
+    <OpenNestRequiresGameDir>true</OpenNestRequiresGameDir>
+    <OpenNestRequiresClientGame>true</OpenNestRequiresClientGame>
     <!-- MLBase：引用客户端游戏内已生成好的 MelonLoader Il2CppAssemblies（$(MLBase)\MelonLoader\Il2CppAssemblies\） -->
     <MLBase>$(ClientGame)</MLBase>
     <!-- MelonLoader 宿主 dll（$(MLCore)\MelonLoader.dll + Il2CppInterop.Runtime.dll） -->

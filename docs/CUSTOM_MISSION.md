@@ -12,6 +12,8 @@
 
 ## 更新记录
 
+- 2026-12-26 `StartOperation` 重载歧义修复：`OncMissionHooks.TryPatch` 支持显式 `parameters`，分别挂 `(OperationGraph, MissionGraph)` 与 `(OperationGraph, MissionGraph, MissionSaveData)` 两个重载（`PreStartOperation` 用 `__0/__1` 兼容两者）；`OncMissionBridge.TryStartOverride` 对正在启动的同一自定义任务放行（避免 `StartNative` 自身 StartOperation 被拦截/递归）。
+- 2026-11-06 示例路径去本机化：游戏根目录下的 `CSM\` 示例由本机绝对路径改为 `<GameDir>\CSM\`。
 - 2026-08-31 新增**引擎自检集** `examples/csm_selftest/`（8 个任务覆盖全部引擎功能：输出/等待/随机分支、目标/解锁、计时器/分支/并行/事件/汇合、地图实体、脚本化内置模块/奖励/Custom、脚本挂起/条件、原生格式、前置后置）+ §16.6 自检验证小节。
 - 2026-08-23 初稿：任务框架（图引擎 + JSON/脚本定义 + 桥接 + 前置后置 + 同步序号）设计文档。
 - 2026-08-23 新增「游戏侧对接发现」节（MissionMapLoader / MissionSaveManager / ResourcesModule 限制 + 反编译工具链，源自 UI 调研交接）。
@@ -517,8 +519,8 @@ JSON (CSM/*.json) → RegisterNativeFromJson → 卡片点击 → StartNative(id
 **⚠️ 图启动修复**：`StartOperation`（2/3-arg 带空 checkpoint）后 `StartMissionRuntime` **不建立主执行线**
 （`CurrentState=(no state)`）→ 原生点卡片走 `LoadMission`→`StartMissionRuntime` 启动图。修复：
 `OncMissionHooks.PostMissionLoaded`（`OnMissionLoaded` 触发后，场景就绪）对 native 自定义图（`IsNativeCustomGraph`）
-调 **`graph.Run()`** 建立主执行线。⚠️ `StartOperation` 的 Harmony patch 因重载歧义失败（2-arg+3-arg Ambiguous），
-`AccessTools.Method` 需按参数区分。
+调 **`graph.Run()`** 建立主执行线。⚠️ `StartOperation` 的 Harmony patch 曾有重载歧义失败（2-arg+3-arg Ambiguous）；
+2026-12-26 已按参数区分分别挂载两个重载（见更新记录）。
 
 **⚠️ `State_Objective` 中断图**：NodeData 只有 `{"NodeID":"..."}` 无 `Objective`（ObjectiveGraph）引用 →
 图进 n2（打字机）后**无法推进到 s1**（生成节点不执行）。killwave 已移除所有 `State_Objective` 节点 →
@@ -790,7 +792,7 @@ Core 引擎任务完成/失败时额外调原生 `MissionManager.MarkMissionComp
 - **构建**：`. .\scripts\env.ps1; dotnet build src\OpenNestCoop\OpenNestCoop.csproj -c Release`
   （BepInEx G 端）+ `. .\scripts\env.ps1; dotnet build src\OpenNestCoop.MelonMod\OpenNestCoop.MelonMod.csproj -c Release`（MLL D 端）。
 - **部署**：`.\scripts\deploy.ps1`（双端）；或 `-BepOnly` / `-MllOnly`。
-- **放任务**：把要测的 JSON 复制到游戏根目录 `CSM/`（`C:\Iron Nest Heavy Turret Simulator\CSM\`）。
+- **放任务**：把要测的 JSON 复制到游戏根目录 `CSM/`（`<GameDir>\CSM\`）。
   ⚠️ 游戏运行中 DLL 无法覆盖——先关游戏再部署。
 - **单人/双人**：`.\scripts\dualtest.ps1 -local`（免虚拟机双开）；也可直接启动游戏单测。
 - **日志**：主日志 `BepInEx\LogOutput.log` / MLL 端 `OpenNestLogs\`（独立文件）+ 游戏 `Player.log`

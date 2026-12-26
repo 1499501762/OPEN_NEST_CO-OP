@@ -32,8 +32,11 @@ public static class OncMissionEventHooks
         _harmony = new HarmonyLib.Harmony("dev.open-nest.coop.missionevents");
         // 任务过渡事件（postfix 喂事件；与 MissionEventSync 的 prefix 并存）
         TryPatch(typeof(MissionManager), "FinishMission", postfix: nameof(PostMissionFinished));
-        TryPatch(typeof(MissionManager), "MarkMissionComplete", postfix: nameof(PostMissionComplete));
-        TryPatch(typeof(MissionManager), "MarkMissionFailed", postfix: nameof(PostMissionFailed));
+        // ⚠️ 2026-12-26：12/7 游戏更新给这两个方法新增 (bool, MapEntity instigator) 重载 → 无参类型 AccessTools 会 Ambiguous
+        TryPatch(typeof(MissionManager), "MarkMissionComplete", postfix: nameof(PostMissionComplete),
+            parameters: new[] { typeof(bool), typeof(MapEntity) });
+        TryPatch(typeof(MissionManager), "MarkMissionFailed", postfix: nameof(PostMissionFailed),
+            parameters: new[] { typeof(bool), typeof(MapEntity) });
         TryPatch(typeof(MissionManager), "ReloadCurrentMission", postfix: nameof(PostMissionReload));
         TryPatch(typeof(MissionManager), "ReturnToMap", postfix: nameof(PostMissionReturnMap));
         TryPatch(typeof(MissionManager), "EndOperationAndReturnToMenu", postfix: nameof(PostMissionEndOperation));
@@ -43,11 +46,11 @@ public static class OncMissionEventHooks
         TryPatch(typeof(LookAtTarget), "OnClickDown", postfix: nameof(PostInteractClick));
     }
 
-    private static void TryPatch(Type target, string method, string postfix)
+    private static void TryPatch(Type target, string method, string postfix, Type[] parameters = null)
     {
         try
         {
-            var mi = AccessTools.Method(target, method);
+            var mi = parameters == null ? AccessTools.Method(target, method) : AccessTools.Method(target, method, parameters);
             if (mi == null)
             {
                 CoopRuntime.LogSource?.LogWarning($"OncMissionEventHooks: cannot find {target.Name}.{method}");

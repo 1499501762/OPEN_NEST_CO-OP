@@ -6,9 +6,9 @@ using OpenNestModMenu.Loaders;
 namespace OpenNestModMenu.UI;
 
 /// <summary>
-/// 指针位置来源。**抄联机模组的取法**：官方联机 `MultiplayerMenu.PointerPosition()` 是
-/// 「先读游戏虚拟光标 `VirtualCursor.ScreenPosition`，拿不到再退回原始鼠标 `Mouse.current.position`」，
-/// `OpenNestCoop.UI.IronNestNativeUi` 也把 `VirtualCursor.ScreenPosition` 作为权威指针位置（见 docs/NATIVE_UI.md §四）。
+/// 指针位置来源：先读游戏虚拟光标 `VirtualCursor.ScreenPosition`，拿不到再退回原始鼠标
+/// `Mouse.current.position`；`OpenNestCoop.UI.IronNestNativeUi` 也把 `VirtualCursor.ScreenPosition`
+/// 作为权威指针位置（见 docs/NATIVE_UI.md §四）。
 ///
 /// 为什么优先用虚拟光标：玩家**看到的**是游戏画出来的那个指针，它与原始鼠标位置不一定相同
 /// （游戏可能做灵敏度/平滑/手柄驱动）。命中判定用「看得见的那一个」才不会出现「看着在按钮上却点不到」。

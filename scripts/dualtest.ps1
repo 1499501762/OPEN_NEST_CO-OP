@@ -6,9 +6,19 @@
 #   .\scripts\dualtest.ps1                      # two Steam sessions (--autohost/--autojoin)
 #   .\scripts\dualtest.ps1 -HostOnly            # only start host
 #   .\scripts\dualtest.ps1 -ClientOnly          # only start client
-#   .\scripts\dualtest.ps1 -Local -HostGame G:\... -ClientGame D:\...
+#   .\scripts\dualtest.ps1 -Local -HostGame <GameDir> -ClientGame <ClientGame>
 #   .\scripts\dualtest.ps1 -Local -Lag 100 -LagJitter 30   # override simulated delay
 #   .\scripts\dualtest.ps1 -Local -NetCap 0 -NetLoss 0      # disable network cap/loss sim
+#   .\scripts\dualtest.ps1 -Local -Verify      # after launch, wait for logs and assert PASS/FAIL
+#   .\scripts\dualtest.ps1 -Local -Verify -VerifyTimeoutSec 120
+#   .\scripts\dualtest.ps1 -Local -SelfTest mission -Verify      # in-game selftest + VERIFY
+#   .\scripts\dualtest.ps1 -Local -SelfTest counterbattery -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest elevation -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest token -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest teleprinter -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest shell -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest authority -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest snapshot -Verify
 #
 # -Local: host listens on 127.0.0.1:port, client connects -- no Steam needed.
 # Without -Local: requires TWO Steam sessions (two accounts) because Steamworks
@@ -37,7 +47,10 @@ param(
     [int]$NetCap = -1,
     [int]$NetLoss = -1,
     [int]$NetPacket = -1,
-    [string]$Sync
+    [string]$Sync,
+    [string]$SelfTest,
+    [switch]$Verify,
+    [int]$VerifyTimeoutSec = 120
 )
 
 $ErrorActionPreference = "Stop"
@@ -79,6 +92,44 @@ if (-not (Test-Path $hostExe)) { Write-Host "No game exe at $hostExe" -Foregroun
 if (-not $LobbyFile) { $LobbyFile = Join-Path $env:TEMP "open_nest_lobby.txt" }
 if (Test-Path $LobbyFile) { Remove-Item $LobbyFile -Force }
 
+# -Verify: snapshot current log sizes BEFORE launching so verification only reads new lines.
+$verifyBaseline = $null
+if ($Verify) {
+    $verifyBaseline = Join-Path $env:TEMP ("open_nest_verify_" + $PID + ".tsv")
+    $rows = @()
+    foreach ($d in @($HostGame, $ClientGame)) {
+        if (-not $d) { continue }
+        foreach ($rel in @("BepInEx\LogOutput.log", "MelonLoader\Latest.log", "OpenNestLogs\sync.log", "OpenNestLogs\net.log", "OpenNestLogs\mission.log")) {
+            $p = Join-Path $d $rel
+            if (-not (Test-Path -LiteralPath $p)) { continue }
+            # Store length + hex of the last 64 bytes so verify can detect that a
+            # log was truncated/rewritten at game startup (byte offsets reset).
+            $len = 0; $hex = ""
+            $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $len = $fs.Length
+                $anchor = [int][System.Math]::Min(64, $len)
+                if ($anchor -gt 0) {
+                    [void]$fs.Seek($len - $anchor, [System.IO.SeekOrigin]::Begin)
+                    $buf = New-Object byte[] $anchor
+                    $read = 0
+                    while ($read -lt $anchor) {
+                        $n = $fs.Read($buf, $read, $anchor - $read)
+                        if ($n -le 0) { break }
+                        $read += $n
+                    }
+                    $hex = -join ($buf | ForEach-Object { $_.ToString("x2") })
+                }
+            }
+            finally { $fs.Close() }
+            $mtimeTicks = (Get-Item -LiteralPath $p).LastWriteTimeUtc.Ticks
+            $rows += ("$len`t$hex`t$mtimeTicks`t$p")
+        }
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($verifyBaseline, [string[]]$rows, $utf8NoBom)
+}
+
 # NOTE: -window-mode borderless lets us position each window on a different
 # monitor via MoveWindow (a fullscreen window always grabs the primary display).
 $WindowArg = "-window-mode borderless"
@@ -95,12 +146,34 @@ $netArg = ""
 if ($NetCap -gt 0) { $netArg = "$netArg --netcap $NetCap" }
 if ($NetPacket -gt 0) { $netArg = "$netArg --netpacket $NetPacket" }
 if ($NetLoss -gt 0) { $netArg = "$netArg --netloss $NetLoss" }
+$selfTestArg = ""
+if ($SelfTest) { $selfTestArg = "--coop-selftest=$SelfTest" }
 
 function Start-Game {
     param([string]$ExePath, [string]$Arg)
-    $fullArg = "$Arg $syncArg $lagArg $netArg $WindowArg"
+    $fullArg = "$Arg $syncArg $lagArg $netArg $WindowArg $selfTestArg"
     Write-Host "Launching: $ExePath $fullArg" -ForegroundColor Cyan
     Start-Process -FilePath $ExePath -ArgumentList $fullArg -WorkingDirectory (Split-Path $ExePath)
+}
+
+function Invoke-DualVerify {
+    param([bool]$HostStarted, [bool]$ClientStarted)
+    $verifyScript = Join-Path $PSScriptRoot "verify-dualtest.ps1"
+    $verifyWait = $VerifyTimeoutSec
+    if ($SelfTest -and $verifyWait -le 120) { $verifyWait = 240 }
+    $argv = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $verifyScript,
+        "-HostGame", $HostGame, "-TimeoutSec", "$verifyWait", "-BaselineFile", $verifyBaseline)
+    if ($ClientGame) { $argv += @("-ClientGame", $ClientGame) }
+    if ($HostStarted) { $argv += "-HostLaunched" }
+    if ($ClientStarted) { $argv += "-ClientLaunched" }
+    if (($Lag -gt 0) -or ($LagJitter -gt 0) -or ($NetCap -gt 0) -or ($NetPacket -gt 0) -or ($NetLoss -gt 0)) { $argv += "-ExpectNetSim" }
+    if ($SelfTest) { $argv += @("-ExpectSelfTest", "-SelfTestScenario", $SelfTest) }
+    & powershell.exe @argv
+    $code = $LASTEXITCODE
+    if ($verifyBaseline -and (Test-Path -LiteralPath $verifyBaseline)) {
+        Remove-Item -LiteralPath $verifyBaseline -Force -ErrorAction SilentlyContinue
+    }
+    exit $code
 }
 
 # Wait until a TCP port accepts connections (host ready), up to 60s.
@@ -131,12 +204,13 @@ if ($Local) {
         if (-not (Test-Path $clientExe)) { Write-Host "Client game exe not found: $clientExe" -ForegroundColor Yellow; exit 1 }
         # Wait until host port is open (client retries internally too)
         Write-Host "Waiting for host port $Port to open..." -ForegroundColor Yellow
-        Wait-PortOpen $Port
+        $null = Wait-PortOpen $Port
         Start-Game $clientExe "--local join --localport $Port"
     }
     Write-Host ""
     Write-Host "Local dual-instance launched (host + client on this machine, no Steam)." -ForegroundColor Green
     Write-Host "Both game processes can share one Steam session now -- they bypass Steam for P2P." -ForegroundColor Green
+    if ($Verify) { Invoke-DualVerify (-not $ClientOnly) (-not $HostOnly) }
     exit 0
 }
 
@@ -156,12 +230,13 @@ if ($Lan) {
         $clientExe = Join-Path $ClientGame $Exe
         if (-not (Test-Path $clientExe)) { Write-Host "Client game exe not found: $clientExe" -ForegroundColor Yellow; exit 1 }
         Write-Host "Waiting for host port $Port to open..." -ForegroundColor Yellow
-        Wait-PortOpen $Port
+        $null = Wait-PortOpen $Port
         Start-Game $clientExe "--lan join --lanip $LanIp --localport $Port"
     }
     Write-Host ""
     Write-Host "LAN dual-instance launched (host binds 0.0.0.0:$Port, client connects to ${LanIp}:$Port)." -ForegroundColor Green
     Write-Host "Windows Firewall may prompt on first run -- allow it (private networks)." -ForegroundColor Yellow
+    if ($Verify) { Invoke-DualVerify (-not $ClientOnly) (-not $HostOnly) }
     exit 0
 }
 
@@ -203,3 +278,4 @@ if (-not $HostOnly) {
 Write-Host ""
 Write-Host "Launched. NOTE: each game process needs its OWN Steam session (different account)." -ForegroundColor Magenta
 Write-Host "If both games try to use one Steam client, the second SteamAPI_Init will fail." -ForegroundColor Magenta
+if ($Verify) { Invoke-DualVerify (-not $ClientOnly) (-not $HostOnly) }
