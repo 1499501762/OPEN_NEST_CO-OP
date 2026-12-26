@@ -268,6 +268,7 @@ while ($true) {
         if ($checkClient -and ($clientLogs.Main -notmatch '\[CoopTest\] DONE ')) { $selfTestDone = $false }
         if ($SelfTestScenario -eq "snapshot" -and $checkHost -and ($hostLogs.Combined -notmatch '\[StateSnapshot\] received resend request')) { $selfTestDone = $false }
         if ($SelfTestScenario -eq "authority" -and $checkClient -and ($clientLogs.Combined -notmatch '\[MissionEvent\] guest local navigation')) { $selfTestDone = $false }
+        if ($SelfTestScenario -eq "reenter" -and $checkClient -and ($clientLogs.Combined -notmatch '\[CoopTest\] PASS reenter\.synced')) { $selfTestDone = $false }
     }
 
     if ($hostMissing.Count -eq 0 -and $clientMissing.Count -eq 0 -and $selfTestDone) { break }
@@ -343,6 +344,9 @@ if ($ExpectSelfTest) {
     }
     if ($SelfTestScenario -eq "authority" -and $checkClient -and ($clientLogs.Combined -notmatch '\[MissionEvent\] guest local navigation')) {
         $selfTestProblems += "client: [MissionEvent] guest local navigation missing (scenario=authority)"
+    }
+    if ($SelfTestScenario -eq "reenter" -and $checkClient -and ($clientLogs.Combined -notmatch '\[CoopTest\] PASS reenter\.synced')) {
+        $selfTestProblems += "client: [CoopTest] PASS reenter.synced missing (scenario=reenter)"
     }
 }
 

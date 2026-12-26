@@ -1,6 +1,6 @@
 # Open Nest Co-op - run every in-game selftest scenario (local dual-instance) and summarize.
 # Usage:
-#   .\scripts\selftest-all.ps1                      # all scenarios (mission .. snapshot)
+#   .\scripts\selftest-all.ps1                      # all scenarios (mission .. reenter)
 #   .\scripts\selftest-all.ps1 -Scenarios mission,token
 #   .\scripts\selftest-all.ps1 -Deploy              # build + deploy both sides first (games must be closed)
 #   .\scripts\selftest-all.ps1 -NoVerify            # launch only (no log assertions)
@@ -9,7 +9,7 @@
 # Exit code: 0 if every scenario passed, 1 otherwise.
 # NOTE: Keep this file PURE ASCII (PowerShell 5.1 compatibility).
 param(
-    [string[]]$Scenarios = @("mission", "counterbattery", "elevation", "token", "teleprinter", "shell", "authority", "snapshot"),
+    [string[]]$Scenarios = @("mission", "counterbattery", "elevation", "token", "teleprinter", "shell", "authority", "snapshot", "reenter"),
     [switch]$Deploy,
     [switch]$NoVerify
 )

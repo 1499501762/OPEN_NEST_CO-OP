@@ -220,7 +220,7 @@ public sealed class MissionSync : ISyncedModule
     /// ⚠️ 2026-08-25 修复：不再直接调 m.LoadMission（MLL interop 该重载签名不匹配 → Method not found），
     /// 改用 card.ActivateMission()/StartOperation（原生完整链路）；不再主动 LoadMainMenu/EnterBrowsingMap
     /// （避免把客机拉回选任务界面——失败保持现状等主机 2s 保活重发）。</summary>
-    private static bool TryLoadMissionScene(string scene, MissionManager m)
+    private bool TryLoadMissionScene(string scene, MissionManager m)
     {
         try
         {
@@ -242,27 +242,62 @@ public sealed class MissionSync : ISyncedModule
             // MapCard.Campaign / .Mission 是场景序列化引用，正是点卡片时传给
             // StartOperation 的同一实例。客机在没点过卡片前 CurrentOperation 恒为 null，
             // 所以不能依赖 CurrentOperation.Missions。
+            // ⚠️ 2026-12-27 修复用户实测 bug“主机进任务、客机没有同步进任务”：
+            // `Resources.FindObjectsOfTypeAll<MapCard>()` 会返回**未激活/待卸载**的卡片副本
+            // （客机刚 LoadMainMenu → EnterBrowsingMap 时旧主菜单实例还在卸载），
+            // 对那种卡片调 `ActivateMission()` 会**静默 no-op**（不抛异常、phase 不变）。
+            // 旧实现只要没抛异常就 `return true` → `_lastAppliedScene` 被错误置位 →
+            // 之后主机每 2s 的保活重发全被 `scene == _lastAppliedScene` 跳过 → 客机永久停在选任务界面。
+            // 现在：① 优先激活中的卡片；② 每次调用后立即校验是否真的进了任务（MissionStarted），
+            // 没有生效就继续试下一张/下一路回退；③ 全都不生效返回 false，等主机保活重发重试。
             var cards = UnityEngine.Resources.FindObjectsOfTypeAll<MapCard>();
             int cardCount = cards?.Length ?? 0;
+            int phaseBefore = -1;
+            try { phaseBefore = (int)m.CurrentPhase; } catch { }
             if (cards != null)
             {
+                var matches = new System.Collections.Generic.List<MapCard>();
                 foreach (var card in cards)
                 {
                     if (card == null || card.Mission == null) continue;
-                    if (MatchMission(scene, card.Mission))
+                    if (MatchMission(scene, card.Mission)) matches.Add(card);
+                }
+                if (matches.Count > 0)
+                {
+                    // 激活中的卡片优先（未激活副本激活不了）
+                    matches.Sort((a, b) =>
                     {
-                        CoopRuntime.LogSource?.LogInfo($"MissionSync: hit mission card '{scene}', try auto-activate (cards={cardCount})");
+                        bool aa = false, ba = false;
+                        try { aa = a.gameObject.activeInHierarchy; } catch { }
+                        try { ba = b.gameObject.activeInHierarchy; } catch { }
+                        return ba.CompareTo(aa);
+                    });
+                    CoopRuntime.LogSource?.LogInfo($"MissionSync: hit mission card '{scene}', try auto-activate (cards={cardCount} matched={matches.Count})");
+                    foreach (var card in matches)
+                    {
                         // 1) 模拟点击卡片：走游戏原生流程（解锁检查 + StartOperation + 场景加载）
-                        try { card.ActivateMission(); return true; }
+                        try { card.ActivateMission(); }
                         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"MissionSync ActivateMission: {ex.Message}"); }
-                        // 2) ActivateMission 失败 → 直接 StartOperation（同一次点击的等效调用）
+                        if (MissionStarted(m, scene, phaseBefore))
+                        {
+                            CoopRuntime.LogSource?.LogInfo($"MissionSync: ActivateMission started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}' campaignBound={(card.Campaign != null)}");
+                            return true;
+                        }
+                        // 2) ActivateMission 没生效 → 直接 StartOperation（同一次点击的等效调用）
                         if (card.Campaign != null)
                         {
-                            try { m.StartOperation(card.Campaign, card.Mission); return true; }
+                            try { m.StartOperation(card.Campaign, card.Mission); }
                             catch (Exception ex2) { CoopRuntime.LogSource?.LogWarning($"MissionSync StartOperation: {ex2.Message}"); }
+                            if (MissionStarted(m, scene, phaseBefore))
+                            {
+                                CoopRuntime.LogSource?.LogInfo($"MissionSync: StartOperation(campaign) started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
+                                return true;
+                            }
                         }
-                        // ⚠️ 不再调 LoadMission（MLL interop 签名不匹配）：记录并继续，等主机保活重发
-                        CoopRuntime.LogSource?.LogWarning($"MissionSync: matched card '{scene}' but Activate/StartOperation failed, wait for host resend");
+                        bool active = false;
+                        try { active = card.gameObject.activeInHierarchy; } catch { }
+                        // ⚠️ 不再调 LoadMission（MLL interop 签名不匹配）：继续试下一张（可能是未激活副本）
+                        CoopRuntime.LogSource?.LogWarning($"MissionSync: card activate had NO effect scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}' active={active} campaignBound={(card.Campaign != null)}");
                     }
                 }
             }
@@ -284,8 +319,14 @@ public sealed class MissionSync : ISyncedModule
                     {
                         CoopRuntime.LogSource?.LogInfo($"MissionSync: loading mission '{scene}' (op:{graph.MissionID})");
                         // ⚠️ 用 StartOperation 代替 LoadMission（MLL interop LoadMission 签名不匹配）
-                        try { m.StartOperation(op, graph); return true; }
+                        try { m.StartOperation(op, graph); }
                         catch (Exception ex4) { CoopRuntime.LogSource?.LogWarning($"MissionSync StartOperation(op): {ex4.Message}"); }
+                        if (MissionStarted(m, scene, phaseBefore))
+                        {
+                            CoopRuntime.LogSource?.LogInfo($"MissionSync: StartOperation(op) started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
+                            return true;
+                        }
+                        CoopRuntime.LogSource?.LogWarning($"MissionSync: StartOperation(op) had NO effect scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
                     }
                 }
             }
@@ -308,6 +349,22 @@ public sealed class MissionSync : ISyncedModule
         }
         catch { }
         return false;
+    }
+
+    /// <summary>
+    /// 任务是否真的开始了（ActivateMission/StartOperation 静默 no-op 时 phase 不变、任务标识不匹配）。
+    /// `phaseBefore` 是调用前的 GamePhase：只有相位真的从非任务相位变成 MissionActive(2) 才算生效，
+    /// 避免客机本来就在 phase=2 时误判（⚠️ 2026-12-27 “主机进任务、客机没同步进任务”回归点）。
+    /// </summary>
+    private static bool MissionStarted(MissionManager m, string scene, int phaseBefore)
+    {
+        try
+        {
+            var cm = m.CurrentMission;
+            if (MissionIdentity.MatchesScene(scene, m.CurrentMissionSceneName, cm != null ? cm.MissionID : null)) return true;
+            return (int)m.CurrentPhase == 2 && phaseBefore != 2;
+        }
+        catch { return false; }
     }
 
     public void OnSessionStarted() { }

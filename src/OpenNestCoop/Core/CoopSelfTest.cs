@@ -25,7 +25,9 @@ namespace OpenNestCoop.Core;
 /// - `authority`：客机本地任务结果/导航守卫：客机 `MarkMissionComplete` 被拦（任务不结束）、
 ///   客机 `ReloadCurrentMission` 先 `LeaveSession()` 且主机任务不受影响；
 /// - `snapshot`：中途快照（StateSnapshotSync）：客机本地改实体血量 → `RequestSnapshot()`（msg 31）→
-///   主机回地图类快照 → 客机血量被快照修回主机值。
+///   主机回地图类快照 → 客机血量被快照修回主机值；
+/// - `reenter`：主机进任务 → 回主菜单 → 2s 内重新选卡片进任务，客机必须跟着进任务（回归
+///   “主机进任务、客机没同步进任务”：客机刚到选任务界面时 `MapCard.ActivateMission()` 会静默 no-op）。
 ///
 /// 仅命令行显式开启时运行，正常启动零开销。
 /// </summary>
@@ -48,6 +50,8 @@ public static class CoopSelfTest
     private static bool _ambiguous, _enteredBrowsing, _openedMap, _fallbackStart, _loggedOpenMap, _sessionLogged;
     private static int _mStep;
     private static float _mStepAt, _browsingAt;
+    /// <summary>打开地图后的等待秒数（默认 5s 稳妥；`reenter` 第二轮改小以模拟玩家 2s 内快速点卡片）。</summary>
+    private static float _mapSettle = 5f;
 
     // counter-battery scenario state
     private static CounterBatteryTimer _timer;
@@ -102,7 +106,7 @@ public static class CoopSelfTest
             if (net == null) return;
             bool? host = DetectHost();
             if (host == null) return;
-            if (now - _startAt > OverallTimeoutSec)
+            if (now - _startAt > (_scenario == "reenter" ? 420f : OverallTimeoutSec))
             {
                 Fail("timeout", $"scenario={_scenario} phase={_phase}");
                 Finish();
@@ -118,6 +122,7 @@ public static class CoopSelfTest
                 case "shell": if (host.Value) TickShellHost(now); else TickShellClient(now); break;
                 case "authority": if (host.Value) TickAuthorityHost(now); else TickAuthorityClient(now); break;
                 case "snapshot": if (host.Value) TickSnapshotHost(now); else TickSnapshotClient(now); break;
+                case "reenter": if (host.Value) TickReenterHost(now); else TickReenterClient(now); break;
                 default: Fail("unknown-scenario", _scenario); Finish(); break;
             }
         }
@@ -156,6 +161,8 @@ public static class CoopSelfTest
             case "nav":
             case "outcome": return "authority";
             case "snap": return "snapshot";
+            case "rejoin":
+            case "roundtrip": return "reenter";
             default: return (s ?? "").Trim().ToLowerInvariant();
         }
     }
@@ -519,7 +526,7 @@ public static class CoopSelfTest
                     return false;
                 }
                 if (MissionPhase() == 1 && _browsingAt <= 0f) { _browsingAt = now; Info("mission phase=1 (map)"); }
-                if (now - _mStepAt < 5f) return false;
+                if (now - _mStepAt < _mapSettle) return false;
                 if (!_loggedOpenMap)
                 {
                     _loggedOpenMap = true;
@@ -2040,6 +2047,101 @@ public static class CoopSelfTest
                 if (now - _phaseAt >= 1f) { EmitSnapshotVals(); NextPhase(now); }
                 break;
             case 7:
+                if (now - _phaseAt >= 2f) Finish();
+                break;
+        }
+    }
+
+    // ---------------- scenario: reenter (host leaves the mission and re-enters fast) ----------------
+
+    /// <summary>重置 HostMissionPrelude 的一次性状态，让它能再跑一轮。</summary>
+    private static void ResetMissionPrelude()
+    {
+        _mStep = 0; _mStepAt = 0f;
+        _enteredBrowsing = false; _openedMap = false; _loggedOpenMap = false;
+        _fallbackStart = false; _browsingAt = 0f;
+        _card = null;
+        _targetId = ""; _targetScene = ""; _targetCard = "";
+    }
+
+    /// <summary>主机：进任务 → 回主菜单 → **2s 内**重新选卡片进任务（复现“客机没同步进任务”的竞态）。</summary>
+    private static void TickReenterHost(float now)
+    {
+        switch (_phase)
+        {
+            case 0:
+                if (!HostMissionPrelude(now)) break;
+                Info("reenter first mission ready id=" + _targetId);
+                Pass("reenter.host-first", "id=" + _targetId);
+                Val("reenter.firstId", _targetId);
+                NextPhase(now);
+                break;
+            case 1:
+                if (now - _phaseAt < 25f) break; // 给客机时间加载完第一个任务（客机首次加载约 5-10s）
+                try { MM().LoadMainMenu(); Info("reenter host → LoadMainMenu"); }
+                catch (Exception ex) { Info("reenter host LoadMainMenu error: " + ex.Message); }
+                NextPhase(now);
+                break;
+            case 2:
+                if (MissionPhase() == 0 || now - _phaseAt > 20f)
+                {
+                    Info("reenter host back at menu phase=" + MissionPhase());
+                    NextPhase(now);
+                }
+                break;
+            case 3:
+                if (now - _phaseAt < 2f) break;
+                // 玩家真实点法：回主菜单 2s 后开地图并很快点卡片 → 客机卡片还没绑定好（旧实现静默 no-op）
+                _mapSettle = 0.75f;
+                ResetMissionPrelude();
+                NextPhase(now);
+                break;
+            case 4:
+                if (!HostMissionPrelude(now)) break;
+                Info("reenter second mission ready id=" + _targetId);
+                Pass("reenter.host-second", "id=" + _targetId);
+                Val("reenter.secondId", _targetId);
+                NextPhase(now);
+                break;
+            case 5:
+                if (now - _phaseAt >= 20f) Finish(); // 留时间给客机跟随（含保活重试）
+                break;
+        }
+    }
+
+    private static void TickReenterClient(float now)
+    {
+        switch (_phase)
+        {
+            case 0:
+                if (!ClientWaitMission(now)) break;
+                Val("reenter.firstId", CurrentMissionId());
+                NextPhase(now);
+                break;
+            case 1:
+                if (IsClientSession() && MissionPhase() != 2)
+                {
+                    Info($"reenter client left mission phase={MissionPhase()} (follows host LoadMainMenu)");
+                    NextPhase(now);
+                    break;
+                }
+                if (now - _phaseAt > 90f) { Fail("reenter.client-back-timeout", "phase=" + MissionPhase()); Finish(); }
+                break;
+            case 2:
+                if (IsClientSession() && MissionPhase() == 2 && MissionSceneReady() && CurrentMissionId().Length > 0)
+                {
+                    Pass("reenter.synced", $"id={CurrentMissionId()} in {F(now - _phaseAt)}s");
+                    Val("reenter.secondId", CurrentMissionId());
+                    NextPhase(now);
+                    break;
+                }
+                if (now - _phaseAt > 90f)
+                {
+                    Fail("reenter.sync-timeout", $"cur='{CurrentMissionId()}' phase={MissionPhase()}");
+                    Finish();
+                }
+                break;
+            case 3:
                 if (now - _phaseAt >= 2f) Finish();
                 break;
         }

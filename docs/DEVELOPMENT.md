@@ -6,6 +6,11 @@
 
 ## 更新记录
 
+- 2026-12-27（一）：**修实机 bug「主机进任务、客机没有同步进任务」+ 新增 `reenter` 回归场景**：用户本地双开实测时主机进任务（`@m:IronRoad` phase=2）、客机 `TryLoad` 命中任务卡片 `card.ActivateMission()` 没抛异常但游戏没进任务（无 `GenerateMission fired`、`curScene` 一直为空），而 `MissionSync.TryLoadMissionScene` 旧实现只要没抛异常就 `return true` →
+  `_lastAppliedScene = '@m:IronRoad'` 被错误置位 → 之后主机每 2s 的保活重发全被 `scene == _lastAppliedScene` 跳过 → 客机永久停在选任务界面。
+  **根因**：`Resources.FindObjectsOfTypeAll<MapCard>()` 会返回未激活/待卸载的卡片副本（客机刚 `LoadMainMenu` → `EnterBrowsingMap` 时旧主菜单实例还在卸载），对这类卡片调 `ActivateMission()` 是**静默 no-op**（不抛异常、phase 不变），旧代码把它当成加载成功。
+  **修复**（`MissionSync` + `MissionSyncV2` 同步改）：① 命中卡片先按 `gameObject.activeInHierarchy` 排序（激活中的优先）；② 每次 `ActivateMission()` / `StartOperation(campaign)` / `StartOperation(op)` 之后立刻用 `MissionStarted(m, scene, phaseBefore)` 校验（任务标识 `MissionIdentity.MatchesScene` 命中，或 GamePhase 真的从非任务相位变成 `MissionActive(2)`——用 `phaseBefore` 排除"客机本来就在 phase=2"的误判）；③ 没生效就继续试下一张卡片 / 下一条回退（记 `card activate had NO effect ... active=... campaignBound=...`）；④ 全部没生效返回 false，`_lastAppliedScene` 保持为空 → 下一次主机 2s 保活重发自动重试（客机本地**已在**目标任务时仍走 `MatchesScene` 分支直接标记已应用，不会重复激活）。
+  **自测**：新增 `--coop-selftest=reenter` 场景——主机进任务 → `MissionManager.LoadMainMenu()` 回主菜单 → 2s 后重开地图并**在 0.75s 内**选卡片再进任务（`_mapSettle` 默认 5s，`reenter` 第二轮调小以模拟玩家快速点击），客机必须在第二轮再次跟进（`PASS reenter.synced`、`VAL reenter.firstId/secondId` 两端一致）；`verify-dualtest.ps1` 对 `reenter` 追加断言客机日志含 `[CoopTest] PASS reenter.synced`；`dualtest.ps1` 对 `reenter` 把 verify 超时放宽到 420s（`CoopSelfTest` 总超时同步放宽），`selftest-all.ps1` 默认场景列表加入 `reenter`（共 9 个）。实机验证：`reenter` 单场景 PASS（两轮均一次成功，日志新增 `ActivateMission started ... phase=2 curScene='MissionBase'` 确认行）、`selftest-all.ps1` 9 场景全 PASS、headless 479 项通过。
 - 2026-12-26（八）：**游戏内自测扩到 8 场景（新增 `shell` / `authority` / `snapshot`）**：①`shell`（`ShellSync`：`TurretController.guns[i].artilleryReloadController.cylinderShellSelector` 定位弹舱，主机 `ReplaceAllShells([AP,NULL,AP,APHE,AP,APHE])` → 客机跟随且空槽索引保留 → 客机本地篡改成全 `AP` 不上行、被主机 1.5s 心跳修回；prefab 目录用 `Resources.FindObjectsOfTypeAll<ShellDefinition>().BlueprintPrefab` 解析，场景 `shellPrefabs` 为空时自动 `EnsureInitialized`）；②`authority`（`MissionEventSync`/`SessionAuthority`：客机调 `MissionManager.MarkMissionComplete(false, null)` 被前缀拦下（`HasMissionEnding=False`、phase 仍 2）；客机调 `ReloadCurrentMission()` → `PrepareLocalMissionNavigation` 先 `LeaveSession()`（客机 state=Idle + 日志 `[MissionEvent] guest local navigation`），主机 phase/任务 ID 不变）；③`snapshot`（`StateSnapshotSync` 中途快照：客机改本地实体 `Health`(1→2) → `RequestSnapshot()`（msg 31）→ 主机 `SendSnapshot(mapOnly=true)`（`modules=2`：entity+maptoken）→ 客机 0.4s 内回到主机值，`snap.entity`/`snap.hp` 两端一致）。`verify-dualtest.ps1`：`snapshot` 场景要求主机日志含 `[StateSnapshot] received resend request`、`authority` 场景要求客机日志含 `[MissionEvent] guest local navigation`；`authority` 无跨端 VAL（本地传输不报告客机离开，主机 Roster 仍列出该成员）；修 `verify-dualtest.ps1` 日志基线：加文件 `LastWriteTimeUtc` 判据（同一场景连跑两份几乎相同日志时，长度/尾部锚点相同会被误判"没有新行"→ 现在 mtime 变新且长度 ≤ 基线即视为整份重写）。实机验证：`selftest-all.ps1` 8 场景全 PASS。
 - 2026-12-26（七）：**游戏内自测扩到 5 场景 + 一键跑全部**：新增 `token`（`MapTokenSync`：`Draggable Surface` 下自建 `MapToken_CoopSelfTest`，主机非拖拽移动 → 客机跟到同一位置；客机非拖拽本地改写不上行、主机位置不变，覆盖 fork 第一档的"归属"规则）+ `teleprinter`（`TeleprinterSync`：两端 `_currentFullRich` 文本长度 + FNV-1a 哈希一致；客机本地清空 `_currentFullRich`/`_tmp.text` 后被主机 3s 心跳 `EvState` 修回，实测 1.1s 修回）。`verify-dualtest.ps1` 加 `token.*` 容差 ±0.02。新增 `scripts/selftest-all.ps1`（逐个场景起停双开 + 汇总，`-Scenarios`/`-Deploy`/`-NoVerify`，全过退出码 0）。实机验证：`selftest-all.ps1` 五个场景全 PASS（mission 5 VAL / counterbattery 7 / elevation 1 / token 4 / teleprinter 3）。
 - 2026-12-26（六）：**游戏内自测首次实机跑通（3 场景全过）**：①`CoopSelfTest` 主机进入任务流程改为玩家真实链路——先等客机进会话（`Net.Roster.Count >= 2`）→ `MainMenuController.OpenCampaignBoard()` → `MainMenuController.OpenMap(CampaignEntry, false)`（绑定 `MapCardManager.Campaign` + `UpdateMapCards`，卡片 `Campaign` 非空）→ 在 `BrowsingMap`（phase=1）停留 5s 让客机 `MissionSync` 跟随 `EnterBrowsingMap` → 选卡 `MapCard.ActivateMission()`（`@m:` 精确匹配）；`FindObjectsOfTypeAll<CampaignEntry>` 需通过 `MainMenuController.Campaigns` 反射获取（`CampaignEntry` 类型非公开）。②`counterbattery` 场景改为自包含：原生任务场景没有反炮兵计时器时（只有带该机制的任务才有），自测运行时创建 `CoopSelfTestTimer`（`CounterBatteryTimer`）+ `CoopSelfTestSpawner`（`CounterBatteryCinematicImpactSpawner`，`impactPrefab`=`CoopSelfTestImpact`，`timer`=自建计时器）。③`scripts/dualtest.ps1`：`Invoke-DualVerify` 不再 `exit (Invoke-DualVerify ...)`（原来把函数输出数组喂给 `exit`，verify 输出被吞且只看得到 `True`），改为函数内 `exit $code`；`Wait-PortOpen` 返回值不再泄漏到输出。④`scripts/verify-dualtest.ps1` 基线改为「长度 + 末 64 字节十六进制锚点」：游戏启动截断 `LogOutput.log`/`Latest.log` 时锚点不匹配即从 0 读全部（原来只比长度，日志变长时会把启动段 marker 跳过）。实机验证：`-Local -SelfTest mission -Verify`（5 VAL）、`counterbattery`（7 VAL）、`elevation`（1 VAL）均 `VERIFY PASS`；`-Local -Verify` 普通模式 PASS；headless 479 项通过。
@@ -156,7 +161,7 @@ dotnet build -c Release -p:DeployToGame=true
 # 启动后自动校验日志并输出 VERIFY PASS / FAIL（退出码 0 / 1）：
 .\scripts\dualtest.ps1 -Local -Verify
 .\scripts\dualtest.ps1 -Local -Verify -VerifyTimeoutSec 120
-# 游戏内自测（CoopSelfTest）+ 自动校验：mission / counterbattery / elevation / token / teleprinter / shell / authority / snapshot
+# 游戏内自测（CoopSelfTest）+ 自动校验：mission / counterbattery / elevation / token / teleprinter / shell / authority / snapshot / reenter
 .\scripts\dualtest.ps1 -Local -SelfTest mission -Verify
 .\scripts\dualtest.ps1 -Local -SelfTest counterbattery -Verify
 .\scripts\dualtest.ps1 -Local -SelfTest elevation -Verify
@@ -165,6 +170,7 @@ dotnet build -c Release -p:DeployToGame=true
 .\scripts\dualtest.ps1 -Local -SelfTest shell -Verify
 .\scripts\dualtest.ps1 -Local -SelfTest authority -Verify
 .\scripts\dualtest.ps1 -Local -SelfTest snapshot -Verify
+.\scripts\dualtest.ps1 -Local -SelfTest reenter -Verify
 # 一次跑完全部场景（逐个起停 + 汇总，全过退出码 0）：
 .\scripts\selftest-all.ps1
 ```
@@ -176,7 +182,7 @@ dotnet build -c Release -p:DeployToGame=true
 `received host welcome` + 主机 `new member joined`、启用模拟时的 `[NetLagSim] configured`；出现 mod `Error` 或任何
 Harmony patch 失败则 FAIL（3 个更新前既有偏差已修，无白名单）。`-ExpectSelfTest` 时另按场景追加断言：
 `snapshot` 需主机日志 `[StateSnapshot] received resend request`，`authority` 需客机日志 `[MissionEvent] guest local navigation`
-（且该场景不要求 VAL 对）。
+（且该场景不要求 VAL 对），`reenter` 需客机日志 `[CoopTest] PASS reenter.synced`（主机回主菜单后第二轮再进任务时客机必须跟上）。
 
 ### Headless 检查（不启动游戏，含 interop 契约校验）
 
@@ -209,6 +215,7 @@ dotnet run --project tests\MapSnapshotCodec.Checks\MapSnapshotCodec.Checks.cspro
 | `shell` | 取 `guns[i].artilleryReloadController.cylinderShellSelector`，`ReplaceAllShells([A, NULL, A, B, A, B])`（含空槽，长度 = 原槽数） | 等弹舱跟随到主机布局；再 `ReplaceAllShells(全 A)` 本地篡改（重试到观测到生效） | `shell.found`、`shell.host-layout`（必含 `NULL` 且 != 初始 csv）、`shell.host-unaffected`、`shell.client-follow`、`shell.client-tampered`、`shell.client-restored`；`shell.gun`（`GunController` 路径）/ `shell.slots` / `shell.csv` 两端一致 |
 | `authority` | 等 22s，断言 phase 仍 2 且 `CurrentMission.MissionID` 不变 | `MarkMissionComplete(false, null)` → 断言 `HasMissionEnding=False` 且 phase 仍 2；再 `ReloadCurrentMission()` → 断言 `Net.State != Joined` | 本地断言 + 日志断言：客机 `[MissionEvent] guest local navigation`（verify 必查）。**无跨端 VAL**（该场景按设计不比对数值） |
 | `snapshot` | 取 `FireMission.Entities` 中 ID 字典序最小的存活实体（`Health > 0`），保持不动 | 取同一实体 → 把 `Health` 改成 `1/2` 另一值（确认生效）→ `StateSnapshotSync.RequestSnapshot()` → 等 `Health` 回到主机值 | `snap.found`、`snap.tampered`、`snap.restored`；`snap.entity` / `snap.hp` 两端一致；verify 另查主机日志 `[StateSnapshot] received resend request` |
+| `reenter` | 进任务（`HostMissionPrelude`）→ 25s 后 `MissionManager.LoadMainMenu()` 回主菜单 → 2s 后重开地图（`_mapSettle=0.75s` 快速点卡片）再进任务 | 第一次跟随进任务 → 等离开任务（`phase != 2`）→ 等第二轮**再次**进任务（`phase==2` + 场景就绪 + 任务 ID 非空） | `reenter.host-first`/`reenter.host-second`/`reenter.synced`；`reenter.firstId` / `reenter.secondId` 两端一致；verify 另查客机日志 `[CoopTest] PASS reenter.synced`（回归“主机进任务、客机没同步进任务”） |
 
 > 说明：自测仅覆盖"真实游戏进程里模块接线 + 同步行为"的自动断言；不替代人工看渲染/输入手感。`elevation` 依赖所选任务场景里有
 > `TurretController`（找不到时日志打 `FAIL elev.gun-missing`）；`counterbattery` 若任务场景里没有反炮兵计时器/生成器（只有带该机制的任务才有），
@@ -224,7 +231,7 @@ dotnet run --project tests\MapSnapshotCodec.Checks\MapSnapshotCodec.Checks.cspro
 一次性跑完全部场景（逐个起停双开、输出汇总、全过返回 0）：
 
 ```powershell
-.\scripts\selftest-all.ps1                 # mission, counterbattery, elevation, token, teleprinter, shell, authority, snapshot
+.\scripts\selftest-all.ps1                 # mission, counterbattery, elevation, token, teleprinter, shell, authority, snapshot, reenter
 .\scripts\selftest-all.ps1 -Scenarios mission,snapshot
 .\scripts\selftest-all.ps1 -Deploy         # 先双端构建+部署（需要游戏已关闭）
 ```
@@ -241,7 +248,9 @@ dotnet run --project tests\MapSnapshotCodec.Checks\MapSnapshotCodec.Checks.cspro
    （`env/cbattery/*` 已注释，语义由 `counterbattery` 场景覆盖）。
 5. `TeleprinterSync` 的逐字揭示/遮罩对齐（`teleprinter` 只断言文本哈希 + 心跳修回）。
 6. `MissionSync` 客机已在目标任务时的 skip 分支、自定义任务 `@c:` 路径（`OncMission*` 家族）、`CatSync`/`PetController`、
-   `PunchcardSync`/`RequisitionSync`/`PurchaseSync`/`RecordItemSync` 等模块。
+   `PunchcardSync`/`RequisitionSync`/`PurchaseSync`/`RecordItemSync` 等模块（「主机回主菜单 → 再进任务」的客机跟随已由 `reenter` 覆盖；
+   `ActivateMission` 静默 no-op 的**重试**路径只在实机现场才易触发，自测两次运行均一次成功，只能靠 `card activate had NO effect` /
+   `ActivateMission started` 日志确认走的是哪条分支）。
 7. 真正的中途加入（客机晚于任务开始才入会）；`snapshot` 场景用 `RequestSnapshot()`（msg 31）模拟了地图类快照重发路径。
 8. `docs/KNOWN_ISSUES.md` 22 条 🔄 项大多依赖人工观察（方向角 / 装药 / 着弹照片 / 怀表 / 锁止 / Steam FPS），
    需要半自动（截图 + 日志断言）才能纳入自测。

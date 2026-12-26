@@ -202,7 +202,7 @@ public sealed class MissionSyncV2 : ISyncedModule
         if (ApplySeedNow(_pendingSeed)) _pendingSeed = -1;
     }
 
-    private static bool TryLoadMissionScene(string scene, MissionManager m)
+    private bool TryLoadMissionScene(string scene, MissionManager m)
     {
         try
         {
@@ -222,23 +222,51 @@ public sealed class MissionSyncV2 : ISyncedModule
             }
             var cards = UnityEngine.Resources.FindObjectsOfTypeAll<MapCard>();
             int cardCount = cards?.Length ?? 0;
+            int phaseBefore = -1;
+            try { phaseBefore = (int)m.CurrentPhase; } catch { }
             if (cards != null)
             {
+                // ⚠️ 2026-12-27：FindObjectsOfTypeAll 会返回未激活/待卸载的卡片副本，对其调
+                // ActivateMission() 会静默 no-op → 必须激活中的优先 + 调用后校验是否真的进了任务。
+                var matches = new System.Collections.Generic.List<MapCard>();
                 foreach (var card in cards)
                 {
                     if (card == null || card.Mission == null) continue;
-                    if (MatchMission(scene, card.Mission))
+                    if (MatchMission(scene, card.Mission)) matches.Add(card);
+                }
+                if (matches.Count > 0)
+                {
+                    matches.Sort((a, b) =>
                     {
-                        CoopRuntime.LogSource?.LogInfo($"[MissionSyncV2] hit mission card '{scene}', try auto-activate (cards={cardCount})");
-                        try { card.ActivateMission(); return true; }
+                        bool aa = false, ba = false;
+                        try { aa = a.gameObject.activeInHierarchy; } catch { }
+                        try { ba = b.gameObject.activeInHierarchy; } catch { }
+                        return ba.CompareTo(aa);
+                    });
+                    CoopRuntime.LogSource?.LogInfo($"[MissionSyncV2] hit mission card '{scene}', try auto-activate (cards={cardCount} matched={matches.Count})");
+                    foreach (var card in matches)
+                    {
+                        try { card.ActivateMission(); }
                         catch (Exception ex) { CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] ActivateMission: {ex.Message}"); }
+                        if (MissionStarted(m, scene, phaseBefore))
+                        {
+                            CoopRuntime.LogSource?.LogInfo($"[MissionSyncV2] ActivateMission started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}' campaignBound={(card.Campaign != null)}");
+                            return true;
+                        }
                         if (card.Campaign != null)
                         {
-                            try { m.StartOperation(card.Campaign, card.Mission); return true; }
+                            try { m.StartOperation(card.Campaign, card.Mission); }
                             catch (Exception ex2) { CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] StartOperation: {ex2.Message}"); }
+                            if (MissionStarted(m, scene, phaseBefore))
+                            {
+                                CoopRuntime.LogSource?.LogInfo($"[MissionSyncV2] StartOperation(campaign) started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
+                                return true;
+                            }
                         }
-                        // ⚠️ 不再调 LoadMission（MLL interop 签名不匹配）：记录并继续，等主机保活重发
-                        CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] matched card '{scene}' but Activate/StartOperation failed, wait for host resend");
+                        bool active = false;
+                        try { active = card.gameObject.activeInHierarchy; } catch { }
+                        // ⚠️ 不再调 LoadMission（MLL interop 签名不匹配）：继续试下一张（可能是未激活副本）
+                        CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] card activate had NO effect scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}' active={active} campaignBound={(card.Campaign != null)}");
                     }
                 }
             }
@@ -253,8 +281,14 @@ public sealed class MissionSyncV2 : ISyncedModule
                     if (MatchMission(scene, graph))
                     {
                         // ⚠️ 用 StartOperation 代替 LoadMission（MLL interop LoadMission 签名不匹配）
-                        try { m.StartOperation(op, graph); return true; }
+                        try { m.StartOperation(op, graph); }
                         catch (Exception ex4) { CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] StartOperation(op): {ex4.Message}"); }
+                        if (MissionStarted(m, scene, phaseBefore))
+                        {
+                            CoopRuntime.LogSource?.LogInfo($"[MissionSyncV2] StartOperation(op) started scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
+                            return true;
+                        }
+                        CoopRuntime.LogSource?.LogWarning($"[MissionSyncV2] StartOperation(op) had NO effect scene='{scene}' phase={(int)m.CurrentPhase} curScene='{m.CurrentMissionSceneName}'");
                     }
                 }
             }
@@ -281,6 +315,22 @@ public sealed class MissionSyncV2 : ISyncedModule
     {
         try { return MissionManager.Instance; }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// 任务是否真的开始了（ActivateMission/StartOperation 静默 no-op 时 phase 不变、任务标识不匹配）。
+    /// `phaseBefore` 是调用前的 GamePhase：只有相位真的从非任务相位变成 MissionActive(2) 才算生效。
+    /// </summary>
+    private static bool MissionStarted(MissionManager m, string scene, int phaseBefore)
+    {
+        try
+        {
+            string raw = UnwrapMissionTag(scene);
+            var cm = m.CurrentMission;
+            if (m.CurrentMissionSceneName == raw || (cm != null && cm.MissionID == raw)) return true;
+            return (int)m.CurrentPhase == 2 && phaseBefore != 2;
+        }
+        catch { return false; }
     }
 
     private static string GetMissionId(MissionManager m)

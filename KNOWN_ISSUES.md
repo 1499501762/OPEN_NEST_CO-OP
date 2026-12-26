@@ -3,6 +3,7 @@
 > 未修复/待验证问题清单，按优先级分级。更新于各轮测试后。
 > **2026-08-23（v0.1.9）**：绝大多数历史问题已解决（见文末「已解决归档」），
 > 本节只保留**当前仍待复测/待验证**的项。状态权威来源：`docs/INTERACTABLES.md` 第九节问题表 + 各主题文档。
+> **2026-12-27**：新增归档「主机进任务、客机没同步进任务」（`MissionSync` 静默失败误判成功，见 T3 归档）。
 
 ## 优先级定义
 - **T0 严重**：影响核心玩法（装填/发射/开火），必须优先
@@ -126,6 +127,7 @@
 
 ### T3 — 其他
 - ✅ 猫同步 v2/v3（主机 AI 权威决策软同步 + 交互事件 133 + 活动类型/动画同步 + `NavMeshAgent.Warp` 硬同步 + 抱起放下）—— 用户 2026-08-11 确认全部正常
+- ✅ **主机进任务、客机没同步进任务**（2026-12-27，v0.2.1-Alpha-5 后实机发现）：客机 `MissionSync.TryLoadMissionScene` 命中 `MapCard` 后 `ActivateMission()` 静默 no-op（`FindObjectsOfTypeAll` 返回未激活/待卸载副本）却被判定成功 → `_lastAppliedScene` 置位 → 主机 2s 保活重发全被跳过；现改为「激活中的卡片优先 + 调用后 `MissionStarted()` 校验 + 未生效继续试回退/等保活重试」，并加 `--coop-selftest=reenter` 回归场景。→ `docs/DEVELOPMENT.md` 更新记录 2026-12-27（一）
 - ✅ 仰角拉杆被 GunElevationLink 锁定（T3-2）、弹道计算机响声（`NoHeartbeat` 跳过 Charge/Pressure 心跳）
 - ✅ 方向角/仰角曲柄：只同步 Lever/Gear 值 + 事件（用户拍板抛弃状态插值，T3-5）
 - ✅ 方向角不同步：改同步 `DesiredRotation`（有界角度）+ 补 `current.Add(rotId)`（T3-6）

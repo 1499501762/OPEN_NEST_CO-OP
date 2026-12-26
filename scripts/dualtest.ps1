@@ -19,6 +19,7 @@
 #   .\scripts\dualtest.ps1 -Local -SelfTest shell -Verify
 #   .\scripts\dualtest.ps1 -Local -SelfTest authority -Verify
 #   .\scripts\dualtest.ps1 -Local -SelfTest snapshot -Verify
+#   .\scripts\dualtest.ps1 -Local -SelfTest reenter -Verify
 #
 # -Local: host listens on 127.0.0.1:port, client connects -- no Steam needed.
 # Without -Local: requires TWO Steam sessions (two accounts) because Steamworks
@@ -161,6 +162,8 @@ function Invoke-DualVerify {
     $verifyScript = Join-Path $PSScriptRoot "verify-dualtest.ps1"
     $verifyWait = $VerifyTimeoutSec
     if ($SelfTest -and $verifyWait -le 120) { $verifyWait = 240 }
+    # reenter runs the mission prelude twice (mission -> menu -> mission) and needs a longer window.
+    if ($SelfTest -eq "reenter" -and $verifyWait -le 240) { $verifyWait = 420 }
     $argv = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $verifyScript,
         "-HostGame", $HostGame, "-TimeoutSec", "$verifyWait", "-BaselineFile", $verifyBaseline)
     if ($ClientGame) { $argv += @("-ClientGame", $ClientGame) }
